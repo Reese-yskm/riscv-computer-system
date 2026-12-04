@@ -1,0 +1,33 @@
+# Vivado generated files
+.Xil/
+*.cache/
+*.runs/
+*.sim/
+*.hw/
+*.ip_user_files/
+*.gen/
+*.jou
+*.log
+*.str
+*.dcp
+*.wdb
+*.pb
+*.bit
+*.bin
+*.ltx
+*.xpr.lock
+
+# Software build output
+software/build/
+*.o
+*.elf
+
+# Python and editor temporary files
+__pycache__/
+*.pyc
+*.swp
+*.swo
+*~
+.vscode/
+.DS_Store
+Thumbs.db
