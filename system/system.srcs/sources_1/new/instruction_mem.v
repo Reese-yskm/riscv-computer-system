@@ -3,7 +3,7 @@
 module instruction_mem #(
     // 程序初始化文件路径。
     // 暂时为空；后续接入软件生成的 32 位十六进制文件。
-    parameter INIT_FILE = ""
+    parameter INIT_FILE = "instruction.mem"
 )(
     input  wire        clk,
     input  wire        reset,
@@ -54,11 +54,13 @@ module instruction_mem #(
     initial begin
         // 未加载程序的位置填入 RV32I 的 NOP 指令。
         // NOP 对应 addi x0, x0, 0。
-        for (i = 0; i < `SOC_IMEM_WORDS; i = i + 1)
-            ram[i] = 32'h0000_0013;
-
         if (INIT_FILE != "")
             $readmemh(INIT_FILE, ram);
+        else begin
+            for (i = 0; i < `SOC_IMEM_WORDS; i = i + 1)
+                ram[i] = 32'h0000_0013;
+        end
+        
     end
 
     // ========================================================

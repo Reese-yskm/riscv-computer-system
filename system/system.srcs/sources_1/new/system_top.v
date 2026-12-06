@@ -60,7 +60,7 @@
 // ============================================================
 
 module system_top #(
-    parameter PROGRAM_INIT_FILE = "",
+    parameter PROGRAM_INIT_FILE = "instruction.mem",
     parameter FONT_INIT_FILE    = "ascii_font.mem"
 )(
     input  wire        CLK100MHZ, // ∞Â‘ÿ 100 MHz  ±÷”
