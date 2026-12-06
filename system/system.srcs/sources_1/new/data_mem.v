@@ -1,6 +1,9 @@
 `include "soc_defs.vh"
 
-module data_mem (
+module data_mem #(
+    parameter INIT_FILE = "terminal_data.mem"
+) 
+(
     input  wire        clk,
     input  wire        reset,
 
@@ -39,11 +42,14 @@ module data_mem (
     integer i;
 
     initial begin
-        // 给仿真开始及 FPGA 配置后的 RAM 提供确定的初值。
-        // 按钮复位不会重新执行这里的初始化。
-        // 程序所需的全局变量恢复和 BSS 清零仍由启动软件完成。
-        for (i = 0; i < `SOC_DMEM_WORDS; i = i + 1)
-            ram[i] = 32'd0;
+        // data.mem is a complete 32768-word image, zero padded by gen_mem.py.
+        if (INIT_FILE != "")
+            $readmemh(INIT_FILE, ram);
+//        // 给仿真开始及 FPGA 配置后的 RAM 提供确定的初值。
+//        // 按钮复位不会重新执行这里的初始化。
+//        // 程序所需的全局变量恢复和 BSS 清零仍由启动软件完成。
+//        for (i = 0; i < `SOC_DMEM_WORDS; i = i + 1)
+//            ram[i] = 32'd0;
     end
 
     // ========================================================
