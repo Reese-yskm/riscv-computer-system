@@ -1,0 +1,149 @@
+#include "sys.h"
+
+static volatile unsigned char * const vram=(volatile unsigned char *)VGA_START;
+static volatile uint32_t * const top=(volatile uint32_t *)DISP_TOP_ROW;
+static volatile uint32_t * const crow=(volatile uint32_t *)DISP_CURSOR_ROW;
+static volatile uint32_t * const ccol=(volatile uint32_t *)DISP_CURSOR_COL;
+static volatile uint32_t * const cctrl=(volatile uint32_t *)DISP_CURSOR_CTRL;
+static unsigned int row, col;
+
+static void cursor_update(void)
+{
+    *crow=row; *ccol=col;
+    *cctrl=DISP_CURSOR_ENABLE|DISP_CURSOR_BLINK;
+}
+
+void vga_init(void)
+{
+    unsigned int r,c;
+    row=0; col=0; *top=0;
+    for(r=0;r<64u;r++) for(c=0;c<128u;c++)
+        vram[r*128u+c]=' ';
+    cursor_update();
+}
+
+static void scroll(void)
+{
+    unsigned int r,c;
+    for(r=1;r<30u;r++) for(c=0;c<128u;c++)
+        vram[(r-1u)*128u+c]=vram[r*128u+c];
+    for(c=0;c<128u;c++) vram[29u*128u+c]=' ';
+    row=29;
+}
+
+void putch(char ch)
+{
+    if(ch=='\n') { col=0; ++row; }
+    else if(ch=='\r') col=0;
+    else if(ch=='\b') {
+        if(!col && row) { --row; col=VGA_MAXCOL; }
+        if(col) { --col; vram[row*128u+col]=' '; }
+    } else {
+        if(col<70u) vram[row*128u+col]=(unsigned char)ch;
+        ++col;
+        if(col>=70u) { col=0; ++row; }
+    }
+    if(row>=30u) scroll();
+    cursor_update();
+}
+
+void putstr(const char *s) { while(*s) putch(*s++); }
+
+void print_int(int n)
+{
+    char b[12]; unsigned int v,i=0;
+    if(n==0) { putch('0'); return; }
+    if(n<0) { putch('-'); v=0u-(unsigned int)n; }
+    else v=(unsigned int)n;
+    while(v) { b[i++]=(char)('0'+v%10u); v/=10u; }
+    while(i) putch(b[--i]);
+}
+
+void print_uint32(uint32_t n)
+{
+    char b[10];
+    unsigned int i=0;
+    if(n==0u) { putch('0'); return; }
+    while(n) { b[i++]=(char)('0'+n%10u); n/=10u; }
+    while(i) putch(b[--i]);
+}
+
+int my_strcmp(const char *a,const char *b)
+{
+    while(*a && *a==*b) { ++a; ++b; }
+    return (int)(unsigned char)*a-(int)(unsigned char)*b;
+}
+int my_strncmp(const char *a,const char *b,int n)
+{
+    while(n>0 && *a && *a==*b) { ++a; ++b; --n; }
+    if(!n) return 0;
+    return (int)(unsigned char)*a-(int)(unsigned char)*b;
+}
+int my_atoi(const char *s)
+{
+    int v=0;
+    if(!*s) return -1;
+    for(; *s; ++s) {
+        if(*s<'0' || *s>'9' || v>(INT32_MAX-(*s-'0'))/10)
+            return -1;
+        v=v*10+(*s-'0');
+    }
+    return v;
+}
+int calc_fib(int n)
+{
+    int a=0,b=1,i;
+    if(n<=0) return 0;
+    if(n==1) return 1;
+    for(i=2;i<=n;i++) { int c=a+b; a=b; b=c; }
+    return b;
+}
+
+/* Compiler helper routines for RV32I (no M extension). */
+unsigned int __mulsi3(unsigned int a,unsigned int b)
+{
+    unsigned int r=0;
+    while(b) { if(b&1u) r+=a; a<<=1; b>>=1; }
+    return r;
+}
+unsigned int __udivsi3(unsigned int a,unsigned int b)
+{
+    unsigned int q=0,r=0; int i;
+    if(!b) return 0;
+    for(i=31;i>=0;i--) {
+        unsigned int carry = r >> 31;
+        r=(r<<1)|((a>>(unsigned int)i)&1u);
+        if(carry || r>=b) { r-=b; q|=(1u<<(unsigned int)i); }
+    }
+    return q;
+}
+unsigned int __umodsi3(unsigned int a,unsigned int b)
+{
+    unsigned int r=0; int i;
+    if(!b) return 0;
+    for(i=31;i>=0;i--) {
+        unsigned int carry = r >> 31;
+        r=(r<<1)|((a>>(unsigned int)i)&1u);
+        if(carry || r>=b) r-=b;
+    }
+    return r;
+}
+int __divsi3(int a,int b)
+{
+    unsigned int ua,ub,q; int neg;
+    if(!b) return 0;
+    neg=((a<0)!=(b<0));
+    ua=a<0?0u-(unsigned int)a:(unsigned int)a;
+    ub=b<0?0u-(unsigned int)b:(unsigned int)b;
+    q=__udivsi3(ua,ub);
+    return neg?(int)(0u-q):(int)q;
+}
+int __modsi3(int a,int b)
+{
+    unsigned int ua,ub,r;
+    if(!b) return 0;
+    ua=a<0?0u-(unsigned int)a:(unsigned int)a;
+    ub=b<0?0u-(unsigned int)b:(unsigned int)b;
+    r=__umodsi3(ua,ub);
+    return a<0?(int)(0u-r):(int)r;
+}
