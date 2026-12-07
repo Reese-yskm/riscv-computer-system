@@ -4,35 +4,6 @@
 static char cmd_buf[CMD_SIZE];
 static unsigned int cmd_len;
 
-static void execute_cmd(const char *cmd)
-{
-    if (my_strcmp(cmd, "hello") == 0) {
-        putstr("Hello World!\n");
-    } else if (my_strcmp(cmd, "time") == 0) {
-        /* Assumes timer low word is at TIMER_BASE+0; verify timer_device.v. */
-        volatile const uint32_t *timer=(volatile const uint32_t *)TIMER_LOW_ADDR;
-        putstr("Time(us, low32): ");
-        print_uint32(*timer);
-        putch('\n');
-    } else if (my_strncmp(cmd, "fib ", 4) == 0) {
-        int n=my_atoi(cmd+4);
-        if (n<0 || n>46) putstr("Usage: fib 0..46\n");
-        else { putstr("fib("); print_int(n); putstr(") = ");
-               print_int(calc_fib(n)); putch('\n'); }
-    } else if (my_strcmp(cmd, "crypt") == 0) {
-        uart_crypto_demo();
-    } else if (my_strcmp(cmd, "uart") == 0) {
-        uint32_t levels=uart_get_levels();
-        putstr("UART: 115200 8O1, polling, no flow control\nRX queued: ");
-        print_uint32(levels & 0x7fu);
-        putstr(", TX queued: ");
-        print_uint32((levels >> 8) & 0x7fu);
-        putch('\n');
-    } else if (cmd[0] != '\0') {
-        putstr("Unknown Command\n");
-    }
-}
-
 /* ============================================================
  * 输入来源选择：SW15=0 键盘，SW15=1 串口。
  * 只执行当前来源的字符，另一路持续排空，不混合命令。
@@ -47,9 +18,13 @@ int main(void)
     uart_init();
     vga_init();
     uart_mode=console_uart_selected();
-    putstr("RV32IM MyOS\nCommands: hello, time, fib N, uart, crypt\n");
+    console_set_color(CONSOLE_CYAN);
+    putstr("RV32IM MyOS\n");
+    console_set_color(CONSOLE_WHITE);
+    putstr("Type ls for commands; man COMMAND for help.\n");
     putstr("SW15: 0=keyboard, 1=UART; serial 115200 8O1\n");
-    putstr(uart_mode ? "Input: UART\nMyOS > " : "Input: keyboard\nMyOS > ");
+    putstr(uart_mode ? "Input: UART\n" : "Input: keyboard\n");
+    shell_prompt();
     cmd_len=0;
 
     for (;;) {
@@ -67,9 +42,11 @@ int main(void)
             uart_discard_rx();
             ignore_lf=0;
             cmd_len=0;
+            console_set_color(CONSOLE_RED);
             putstr("\nUART error (bits parity/frame/overflow/zero-key): ");
             print_uint32(errors);
-            putstr("; line discarded\nMyOS > ");
+            putstr("; line discarded\n");
+            shell_prompt();
             continue;
         }
 
@@ -78,8 +55,8 @@ int main(void)
             cmd_len=0;
             ignore_lf=0;
             uart_discard_rx();
-            putstr(uart_mode ? "\nInput: UART\nMyOS > "
-                            : "\nInput: keyboard\nMyOS > ");
+            putstr(uart_mode ? "\nInput: UART\n" : "\nInput: keyboard\n");
+            shell_prompt();
             continue;
         }
 
@@ -98,9 +75,9 @@ int main(void)
         if (ch=='\r' || ch=='\n') {
             cmd_buf[cmd_len]='\0';
             putch('\n');
-            execute_cmd(cmd_buf);
+            shell_execute(cmd_buf);
             cmd_len=0;
-            putstr("MyOS > ");
+            shell_prompt();
         } else if (ch=='\b') {
             if (cmd_len) { --cmd_len; putch('\b'); }
         } else if (ch>=32 && ch<=126 && cmd_len<CMD_SIZE-1) {

@@ -8,7 +8,7 @@
 //
 // 当前硬件约定：
 //   板载输入时钟：100 MHz，周期 10 ns。
-//   系统输出时钟： 25 MHz，周期 40 ns。
+//   系统输出时钟： 50 MHz，周期 20 ns。
 //   reset_btn：高电平表示按下。
 //   sys_reset：高电平有效。
 //   按钮按下、松开均经过约 10 ms 消抖。
@@ -145,7 +145,7 @@ module tb_clock_reset;
     // 测量系统时钟。
     //
     // 锁定前不检查输出周期；锁定后的第一拍仅建立时间参考。
-    // 正常周期应为 40 ns。
+    // 正常周期应为 20 ns。
     // ------------------------------------------------------------------------
     always @(posedge sys_clk) begin
         last_sys_edge = $realtime;
@@ -160,9 +160,9 @@ module tb_clock_reset;
                 // 只统计前 100 个稳定周期，避免重复输出大量检查。
                 if (measured_periods < 100) begin
                     check(
-                        (measured_period >= 39.999) &&
-                        (measured_period <= 40.001),
-                        "sys_clk period must be 40 ns"
+                        (measured_period >= 19.999) &&
+                        (measured_period <= 20.001),
+                        "sys_clk period must be 20 ns"
                     );
 
                     measured_periods =

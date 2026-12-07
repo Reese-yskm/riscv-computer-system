@@ -32,7 +32,7 @@ module tb_cpu_core;
     reg clk = 1'b0;
     reg reset = 1'b1;
 
-    always #20 clk = ~clk; // 25 MHz
+    always #10 clk = ~clk; // 50 MHz
 
     // ========================================================
     // DUT ½Ó¿Ú

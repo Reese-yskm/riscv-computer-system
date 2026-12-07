@@ -8,7 +8,8 @@
 // 工具：Vivado 2020.2
 //
 // 时钟：
-// 板载 100 MHz 经 Clocking Wizard 生成 25 MHz。
+// 板载 100 MHz 经 Clocking Wizard 生成 50 MHz。
+// VGA 与其他逻辑同域，扫描计数每两拍推进，像素节奏保持 25 MHz。
 // CPU、互连、存储器、外设及 VGA 均使用同一系统时钟。
 //
 // 复位：
@@ -34,6 +35,7 @@
 // 0x00000000～0x0000FFFF：64 KiB 指令 RAM，运行时只读。
 // 0x00100000～0x0011FFFF：128 KiB 数据 RAM。
 // 0x00200000～0x00201FFF：8 KiB 字符显存。
+// 0x00202000～0x00203FFF：8 KiB 独立颜色属性。
 // 0x00210000～0x00210FFF：显示控制寄存器。
 // 0x00300000～0x00300FFF：键盘。
 // 0x00400000～0x00400FFF：GPIO。
@@ -105,7 +107,7 @@ module system_top #(
     // 系统时钟与复位
     // ========================================================
 
-    wire sys_clk;                 // 25 MHz 系统时钟
+    wire sys_clk;                 // 50 MHz 系统时钟
     wire sys_reset;               // 高电平有效系统复位
     wire clock_locked;            // 时钟 IP 锁定状态
 
@@ -366,6 +368,7 @@ module system_top #(
     // ========================================================
 
     wire [12:0] char_addr;        // renderer 生成的显存字节索引
+    wire [7:0]  char_attr;        // 与 ASCII 同拍的颜色属性
     wire [7:0]  char_data;        // 显存读出的 ASCII 码
 
     wire [11:0] font_addr;        // 字模地址
@@ -404,6 +407,7 @@ module system_top #(
         .rsp_error (dev_rsp_error[TARGET_VRAM]),
 
         .char_addr (char_addr),
+        .char_attr (char_attr),
         .char_data (char_data)
     );
 
@@ -451,7 +455,7 @@ module system_top #(
     // ========================================================
 
     text_renderer #(
-        .CLOCK_HZ (`SOC_PIXEL_CLK_HZ)
+        .CLOCK_HZ (`SOC_SYS_CLK_HZ)
     ) u_text_renderer (
         .clk   (sys_clk),
         .reset (bus_reset),
@@ -466,6 +470,7 @@ module system_top #(
         .cursor_blink  (cursor_blink),
 
         .char_addr (char_addr),
+        .char_attr (char_attr),
         .char_data (char_data),
 
         .font_addr (font_addr),
@@ -569,7 +574,7 @@ module system_top #(
 
     // ========================================================
     // 7 号目标：UART
-    // 维持同一个 25 MHz 时钟域；RX 异步输入在接收器内部同步。
+    // 维持同一个 50 MHz 时钟域；RX 异步输入在接收器内部同步。
     // 提供收发和加扰寄存器，独立加载器在上方仲裁；不支持现场调试。
     // 本轮不实现动态 RTS/CTS 流控，电脑端应关闭硬件流控。
     // ========================================================

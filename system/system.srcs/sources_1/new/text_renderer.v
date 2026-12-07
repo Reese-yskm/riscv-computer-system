@@ -48,7 +48,7 @@
 // ============================================================
 
 module text_renderer #(
-    parameter integer CLOCK_HZ = `SOC_PIXEL_CLK_HZ
+    parameter integer CLOCK_HZ = `SOC_SYS_CLK_HZ
 )(
     input  wire        clk,
     input  wire        reset,
@@ -78,6 +78,7 @@ module text_renderer #(
     // ========================================================
 
     output wire [12:0] char_addr,  // 显存内部的字节地址
+    input  wire [7:0]  char_attr,  // 同字符的 {背景,前景} 调色板索引
     input  wire [7:0]  char_data,  // 上一级读取的 ASCII 码
 
     // ========================================================
@@ -89,7 +90,7 @@ module text_renderer #(
 
     // ========================================================
     // 像素颜色
-    // RGB444：白色字符和光标，黑色背景。
+    // RGB444：属性控制前景和背景，竖线光标固定白色。
     // ========================================================
 
     output wire [11:0] vga_data
@@ -137,7 +138,7 @@ module text_renderer #(
 
     // ========================================================
     // 光标闪烁计数
-    // 25 MHz 下计满 12500000 拍，翻转一次亮灭状态。
+    // 50 MHz 下计满 25000000 拍，翻转一次亮灭状态。
     // 完整的亮灭周期为 1 秒。
     // ========================================================
 
@@ -195,6 +196,7 @@ module text_renderer #(
     // 与两级同步读取对应的像素信息流水线
     // ========================================================
 
+    reg [7:0] char_attr_d2;       // 再延迟一拍，与字模输出对齐
     reg [3:0] glyph_row_d1;       // 等待 ASCII 读出后的格内行号
     reg [3:0] glyph_col_d1;       // 等待显存读取后的格内列号
     reg [3:0] glyph_col_d2;       // 等待字模读取后的格内列号
@@ -207,6 +209,7 @@ module text_renderer #(
 
     always @(posedge clk) begin
         if (reset) begin
+            char_attr_d2    <= 8'h07;
             glyph_row_d1    <= 4'd0;
             glyph_col_d1    <= 4'd0;
             glyph_col_d2    <= 4'd0;
@@ -225,6 +228,7 @@ module text_renderer #(
             cursor_pixel_d1 <= cursor_pixel;
 
             // 字模读出整行时，列号和像素标志再延迟一级。
+            char_attr_d2    <= char_attr;
             glyph_col_d2    <= glyph_col_d1;
             in_text_area_d2 <= in_text_area_d1;
             cursor_pixel_d2 <= cursor_pixel_d1;
@@ -248,11 +252,27 @@ module text_renderer #(
 
     assign glyph_pixel = font_data[glyph_col_d2];
 
-    assign vga_data =
-        (!reset &&
-         in_text_area_d2 &&
-         (glyph_pixel || cursor_pixel_d2))
-        ? 12'hFFF
-        : 12'h000;
+    // 固定 16 色调色板：黑、红、绿、黄、蓝、品红、青、白及亮色。
+    // 编号 7 保留纯白，兼容原黑白显示；属性随字符而非全屏变化。
+    function [11:0] palette;
+        input [3:0] index;
+        begin
+            case (index)
+                4'h0: palette=12'h000; 4'h1: palette=12'hC00;
+                4'h2: palette=12'h0C0; 4'h3: palette=12'hCC0;
+                4'h4: palette=12'h00C; 4'h5: palette=12'hC0C;
+                4'h6: palette=12'h0CC; 4'h7: palette=12'hFFF;
+                4'h8: palette=12'h666; 4'h9: palette=12'hF66;
+                4'hA: palette=12'h6F6; 4'hB: palette=12'hFF6;
+                4'hC: palette=12'h66F; 4'hD: palette=12'hF6F;
+                4'hE: palette=12'h6FF; 4'hF: palette=12'hFFF;
+                default: palette=12'h000;
+            endcase
+        end
+    endfunction
+
+    assign vga_data = (reset || !in_text_area_d2) ? 12'h000 :
+        cursor_pixel_d2 ? 12'hFFF :
+        glyph_pixel ? palette(char_attr_d2[3:0]) : palette(char_attr_d2[7:4]);
 
 endmodule

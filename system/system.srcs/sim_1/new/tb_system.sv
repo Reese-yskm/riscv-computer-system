@@ -402,6 +402,17 @@ module tb_system;
         load_mem (10, 3, 0, 2);
         store_mem(10, 1, 24, 2);
 
+        // 独立属性区：全字写入，再单字节修改第二个字符颜色。
+        load_constant(15,32'h00202000);
+        load_constant(8,32'h07070602);
+        store_mem(8,15,0,2);
+        load_mem(10,15,0,2);
+        store_mem(10,1,80,2);
+        addi(8,0,3);
+        store_mem(8,15,1,0);
+        load_mem(10,15,0,2);
+        store_mem(10,1,84,2);
+
         // 显示寄存器：起始物理行 63，光标第 2 行、第 70 列。
         addi(8, 0, 63);
         store_mem(8, 4, 0, 2);
@@ -649,6 +660,12 @@ module tb_system;
         check(dut.u_data_mem.ram[15] === 32'd115200,
               "CPU UART baud register");
         check(UART_CTS === 1'b0, "USB-UART bridge enabled");
+        check(dut.u_data_mem.ram[20]===32'h07070602,
+              "CPU word access to attribute plane");
+        check(dut.u_data_mem.ram[21]===32'h07070302,
+              "CPU byte access updates exactly one attribute");
+        check(dut.u_text_vram.attr_ram[0]===32'h07070302,
+              "Top-level attribute storage and CPU readback agree");
 
         check(
             targets_seen === 8'b11111111,

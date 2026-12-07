@@ -4,11 +4,11 @@
 // 系统时钟与复位管理
 //
 // 时钟结构：
-// 板载 100 MHz → clk_wiz_sys → 25 MHz sys_clk。
+// 板载 100 MHz → clk_wiz_sys → 50 MHz sys_clk。
 // 基础版 CPU、互连、外设和 VGA 均使用 sys_clk。
 //
 // 依赖 IP：
-// clk_wiz_sys，输入 100 MHz，输出 clk_out1 = 25 MHz。
+// clk_wiz_sys，输入 100 MHz，输出 clk_out1 = 50 MHz。
 // 必须启用高电平 reset 端口及 locked 输出端口。
 //
 // 复位输入：
@@ -37,7 +37,7 @@ module clock_reset (
     input  wire CLK100MHZ,        // 板载 100 MHz 时钟
     input  wire reset_btn,        // 高电平按下的复位按钮
 
-    output wire sys_clk,          // 统一的 25 MHz 系统时钟
+    output wire sys_clk,          // 统一的 50 MHz 系统时钟
     output wire sys_reset,        // 高电平有效的系统复位
     output wire clock_locked      // 时钟 IP 已锁定，可用于调试
 );
@@ -76,7 +76,7 @@ module clock_reset (
 
     // ========================================================
     // 按钮同步与消抖
-    // 25 MHz 下 250000 拍对应 10 ms。
+    // 50 MHz 下 500000 拍对应 10 ms。
     // ========================================================
 
     localparam integer DEBOUNCE_CYCLES =

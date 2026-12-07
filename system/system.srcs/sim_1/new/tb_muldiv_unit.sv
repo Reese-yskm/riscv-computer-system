@@ -13,7 +13,7 @@
 module tb_muldiv_unit;
 
     reg clk = 1'b0;
-    always #20 clk = ~clk;
+    always #10 clk = ~clk;
 
     reg reset = 1'b1;
     reg flush = 1'b0;

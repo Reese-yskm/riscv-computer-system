@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
 // ============================================================
-// UART 外设自检，固定真实 25 MHz、115200、8O1。
+// UART 外设自检，固定真实 50 MHz、115200、8O1。
 // 独立发送端按理想波特率驱动 RX；独立解码器检查 TX 帧。
 // 覆盖字节顺序、FIFO 满/溢出/环回、错误帧、总线背压与复位。
 // 测试代码仅用于仿真，不加入综合。
@@ -12,7 +12,7 @@ module tb_uart_device;
     localparam real BIT_NS = 1_000_000_000.0 / 115200.0;
 
     reg clk = 1'b0;
-    always #20 clk = ~clk;
+    always #10 clk = ~clk;
     reg reset = 1'b1;
     reg serial_in = 1'b1;
     wire serial_out;
@@ -213,7 +213,7 @@ module tb_uart_device;
         check(value[4] && !value[1], "TX FIFO full flag");
         access_bus(1,BASE,32'hEE,4'hF,1,value);
         timeout=0;
-        while (observed_count<65 && timeout<200000) begin
+        while (observed_count<65 && timeout<400000) begin
             @(negedge clk); timeout=timeout+1;
         end
         check(observed_count==65,"Exactly 65 TX bytes, no duplicate on bus stall");

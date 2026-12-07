@@ -3,14 +3,14 @@
 
 // ============================================================
 // 独立加载器集成自检：真实 UART 位流、互连、IMEM、DMEM 和 CPU。
-// 只缩短开关消抖，串口仍为 25 MHz / 115200 / 8O1。
+// 只缩短开关消抖，串口仍为 50 MHz / 115200 / 8O1。
 // 覆盖写入/读回/字索引、边界及帧错误、错误锁定、重新加载、
 // CPU 重新启动及正常运行时程序区写保护。测试不参与综合。
 // ============================================================
 module tb_uart_loader;
     localparam real BIT_NS=1_000_000_000.0/115200.0;
     reg clk=0;
-    always #20 clk=~clk;
+    always #10 clk=~clk;
     reg reset=1, select_switch=0, serial_in=1;
     wire serial_out, active;
     reg active_d=0;

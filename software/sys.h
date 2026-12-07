@@ -4,6 +4,7 @@
 
 /* Keep these addresses synchronized with soc_defs.vh. */
 #define VGA_START          0x00200000u
+#define VGA_ATTR_START     0x00202000u /* 与字符同索引的 {背景,前景} */
 #define VGA_ROW_STRIDE     128u
 #define VGA_MAXLINE        30u
 #define VGA_MAXCOL         70u
@@ -57,6 +58,15 @@ void uart_clear_errors(uint32_t mask);
 void uart_console_putch(char ch);
 int console_uart_selected(void);
 
+/* 颜色编号与 VGA 调色板、ANSI 基本色一致。 */
+#define CONSOLE_RED    1u
+#define CONSOLE_GREEN  2u
+#define CONSOLE_YELLOW 3u
+#define CONSOLE_CYAN   6u
+#define CONSOLE_WHITE  7u
+void console_set_color(uint8_t color);
+void shell_execute(const char *line);
+void shell_prompt(void);
 void vga_init(void);
 void putch(char ch);
 void vga_putch(char ch); /* 只显示，不镜像到串口，供原始密文输出使用。 */

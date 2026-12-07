@@ -33,7 +33,7 @@
 module font_rom #(
     parameter INIT_FILE = "ascii_font.mem"
 )(
-    input  wire clk, // 基础系统的 25 MHz 时钟
+    input  wire clk, // 基础系统的 50 MHz 时钟
 
     input  wire [`SOC_FONT_ADDR_WIDTH-1:0] font_addr,
     output reg  [`SOC_FONT_DATA_WIDTH-1:0] font_data

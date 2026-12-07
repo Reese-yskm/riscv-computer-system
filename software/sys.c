@@ -5,7 +5,26 @@ static volatile uint32_t * const top=(volatile uint32_t *)DISP_TOP_ROW;
 static volatile uint32_t * const crow=(volatile uint32_t *)DISP_CURSOR_ROW;
 static volatile uint32_t * const ccol=(volatile uint32_t *)DISP_CURSOR_COL;
 static volatile uint32_t * const cctrl=(volatile uint32_t *)DISP_CURSOR_CTRL;
+static volatile unsigned char * const attrs=(volatile unsigned char *)VGA_ATTR_START;
 static unsigned int row, col;
+static uint8_t current_attr;
+
+/* VGA 每个字符独立保存颜色，串口只发送 ANSI 控制序列。
+ * 控制序列不写入 VGA；加载器和原始密文发送不经过此函数。
+ * 背景固定黑色，支持 16 种前景色，退出彩色片段后显式恢复白色。 */
+void console_set_color(uint8_t color)
+{
+    static const char * const ansi[16]={
+        "\033[0;30;40m", "\033[0;31;40m", "\033[0;32;40m", "\033[0;33;40m",
+        "\033[0;34;40m", "\033[0;35;40m", "\033[0;36;40m", "\033[0;37;40m",
+        "\033[0;90;40m", "\033[0;91;40m", "\033[0;92;40m", "\033[0;93;40m",
+        "\033[0;94;40m", "\033[0;95;40m", "\033[0;96;40m", "\033[0;97;40m"
+    };
+    const char *s;
+    current_attr=color & 15u;
+    s=ansi[current_attr];
+    while (*s) uart_put_byte((uint8_t)*s++);
+}
 
 static void cursor_update(void)
 {
@@ -17,8 +36,9 @@ void vga_init(void)
 {
     unsigned int r,c;
     row=0; col=0; *top=0;
+    console_set_color(CONSOLE_WHITE);
     for(r=0;r<64u;r++) for(c=0;c<128u;c++)
-        vram[r*128u+c]=' ';
+        { vram[r*128u+c]=' '; attrs[r*128u+c]=CONSOLE_WHITE; }
     cursor_update();
 }
 
@@ -26,8 +46,12 @@ static void scroll(void)
 {
     unsigned int r,c;
     for(r=1;r<30u;r++) for(c=0;c<128u;c++)
-        vram[(r-1u)*128u+c]=vram[r*128u+c];
-    for(c=0;c<128u;c++) vram[29u*128u+c]=' ';
+        {
+            uint8_t attr=attrs[r*128u+c];
+            vram[(r-1u)*128u+c]=vram[r*128u+c];
+            attrs[(r-1u)*128u+c]=attr;
+        }
+    for(c=0;c<128u;c++) { vram[29u*128u+c]=' '; attrs[29u*128u+c]=CONSOLE_WHITE; }
     row=29;
 }
 
@@ -37,9 +61,9 @@ void vga_putch(char ch)
     else if(ch=='\r') col=0;
     else if(ch=='\b') {
         if(!col && row) { --row; col=VGA_MAXCOL; }
-        if(col) { --col; vram[row*128u+col]=' '; }
+        if(col) { --col; vram[row*128u+col]=' '; attrs[row*128u+col]=current_attr; }
     } else {
-        if(col<70u) vram[row*128u+col]=(unsigned char)ch;
+        if(col<70u) { vram[row*128u+col]=(unsigned char)ch; attrs[row*128u+col]=current_attr; }
         ++col;
         if(col>=70u) { col=0; ++row; }
     }

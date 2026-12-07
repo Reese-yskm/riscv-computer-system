@@ -28,7 +28,8 @@ module text_vram (
     // ========================================================
 
     input  wire [12:0] char_addr,  // 显存内字符地址：0～8191
-    output wire [7:0]  char_data   // 同步读取的 ASCII 码
+    output wire [7:0]  char_data,  // 同步读取的 ASCII 码
+    output wire [7:0]  char_attr   // 同拍属性，{背景色,前景色}
 );
 
     // ========================================================
@@ -37,18 +38,26 @@ module text_vram (
     // 每个单元保存四个连续字符。
     // ========================================================
 
-    localparam integer WORD_COUNT = `SOC_VRAM_BYTES / 4;
+    localparam integer WORD_COUNT = `SOC_TEXT_PLANE_BYTES / 4;
 
     (* ram_style = "block" *)
     reg [31:0] ram [0:WORD_COUNT-1];
+
+    // 属性位于 0x00202000～0x00203FFF，索引与字符一一对应。
+    // 写字符恢复对应属性为 0x07，兼容旧黑白软件。
+    // 彩色软件先写字符再写属性；滚屏必须同时搬运两者。
+    (* ram_style = "block" *)
+    reg [31:0] attr_ram [0:WORD_COUNT-1];
 
     integer i;
 
     initial begin
         // FPGA 配置后、仿真开始时，所有字符初始化为空格。
         // 按钮复位不重新执行这里的初始化。
-        for (i = 0; i < WORD_COUNT; i = i + 1)
+        for (i = 0; i < WORD_COUNT; i = i + 1) begin
             ram[i] = 32'h2020_2020;
+            attr_ram[i] = 32'h0707_0707;
+        end
     end
 
     // ========================================================
@@ -57,6 +66,7 @@ module text_vram (
 
     wire        address_ok;       // CPU 地址合法且按字对齐
     wire [31:0] byte_offset;      // CPU 地址相对显存的字节偏移
+    wire attr_selected = byte_offset[13]; // 0：字符，1：属性
     wire [10:0] cpu_word_index;   // CPU 访问的 32 位字索引
 
     assign address_ok =
@@ -89,26 +99,30 @@ module text_vram (
     // 每个字节通道对应一个字符。
     // ========================================================
 
+    reg [31:0] cpu_attr_read_data; // 属性平面独立同步读口
+    reg response_attr;
     reg [31:0] cpu_read_data;      // CPU 端口同步读取的数据
 
+    genvar lane;
+    generate
+        for (lane=0; lane<4; lane=lane+1) begin : byte_lanes
+            always @(posedge clk) begin
+                if (access_ram && req_write && req_wstrb[lane]) begin
+                    if (attr_selected)
+                        attr_ram[cpu_word_index][lane*8 +: 8] <= req_wdata[lane*8 +: 8];
+                    else begin
+                        ram[cpu_word_index][lane*8 +: 8] <= req_wdata[lane*8 +: 8];
+                        attr_ram[cpu_word_index][lane*8 +: 8] <= 8'h07;
+                    end
+                end
+            end
+        end
+    endgenerate
+
     always @(posedge clk) begin
-        if (access_ram) begin
-            if (req_write) begin
-                if (req_wstrb[0])
-                    ram[cpu_word_index][7:0] <= req_wdata[7:0];
-
-                if (req_wstrb[1])
-                    ram[cpu_word_index][15:8] <= req_wdata[15:8];
-
-                if (req_wstrb[2])
-                    ram[cpu_word_index][23:16] <= req_wdata[23:16];
-
-                if (req_wstrb[3])
-                    ram[cpu_word_index][31:24] <= req_wdata[31:24];
-            end
-            else begin
-                cpu_read_data <= ram[cpu_word_index];
-            end
+        if (access_ram && !req_write) begin
+            cpu_read_data <= ram[cpu_word_index];
+            cpu_attr_read_data <= attr_ram[cpu_word_index];
         end
     end
 
@@ -120,6 +134,7 @@ module text_vram (
 
     wire [10:0] display_word_index; // 显示端读取的 32 位字索引
 
+    reg  [31:0] display_attr_data; // 同一索引的属性
     reg  [31:0] display_word_data;  // 显示端同步读取的四个字符
     reg  [1:0]  display_byte_sel;   // 与读出数据对应的字节选择号
 
@@ -127,12 +142,18 @@ module text_vram (
 
     always @(posedge clk) begin
         display_word_data <= ram[display_word_index];
+        display_attr_data <= attr_ram[display_word_index];
         display_byte_sel  <= char_addr[1:0];
     end
 
     // 小端排列，最低地址对应最低 8 位。
     assign char_data =
         display_word_data[display_byte_sel * 8 +: 8];
+
+    // 颜色与 ASCII 必须使用同一个寄存后的字节选择，延迟相同。
+    // 不得漏接此输出，否则渲染器的调色板索引无效，字符变黑。
+    assign char_attr =
+        display_attr_data[display_byte_sel * 8 +: 8];
 
     // ========================================================
     // CPU 响应控制
@@ -145,6 +166,7 @@ module text_vram (
         if (reset) begin
             rsp_valid        <= 1'b0;
             rsp_error        <= 1'b0;
+            response_attr    <= 1'b0;
             response_is_read <= 1'b0;
         end
         else begin
@@ -152,6 +174,7 @@ module text_vram (
                 rsp_valid        <= 1'b1;
                 rsp_error        <= !address_ok;
                 response_is_read <= !req_write;
+                response_attr <= attr_selected;
             end
             else if (rsp_valid && rsp_ready) begin
                 rsp_valid        <= 1'b0;
@@ -163,7 +186,7 @@ module text_vram (
 
     assign rsp_rdata =
         (rsp_valid && !rsp_error && response_is_read)
-        ? cpu_read_data
+        ? (response_attr ? cpu_attr_read_data : cpu_read_data)
         : 32'd0;
 
 endmodule

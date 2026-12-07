@@ -7,7 +7,7 @@
 // ============================================================
 module tb_lfsr8_cipher;
     reg clk=0;
-    always #20 clk=~clk;
+    always #10 clk=~clk;
     reg reset=1, load_key=0, step=0;
     reg [7:0] key=1, data_in=0;
     wire [7:0] state, data_out;

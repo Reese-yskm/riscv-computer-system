@@ -1,3 +1,5 @@
+`include "soc_defs.vh"
+
 // ============================================================
 // UART 接收器：固定 8O1，默认 115200 波特率
 //
@@ -11,7 +13,7 @@
 // ============================================================
 
 module uart_rx #(
-    parameter integer CLOCK_HZ = 25_000_000,
+    parameter integer CLOCK_HZ = `SOC_SYS_CLK_HZ,
     parameter integer BAUD = 115200
 )(
     input  wire       clk,

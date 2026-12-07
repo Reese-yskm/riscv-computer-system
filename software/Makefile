@@ -6,7 +6,7 @@ PYTHON  ?= python3
 
 OUT := build
 ELF := $(OUT)/main.elf
-OBJS := main.o sys.o key.o uart.o startup.o
+OBJS := main.o sys.o key.o uart.o shell.o startup.o
 
 ARCH := -march=rv32im -mabi=ilp32 -mcmodel=medany -mstrict-align \
         -mno-relax -msmall-data-limit=0
@@ -36,6 +36,8 @@ sys.o: sys.c sys.h
 key.o: key.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
 uart.o: uart.c sys.h
+	$(CC) $(CFLAGS) -c $< -o $@
+shell.o: shell.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
 startup.o: startup.S
 	$(CC) $(ARCH) -fno-pic -fno-pie -g -c $< -o $@

@@ -1,0 +1,147 @@
+/* Linux/WSL host-only test: simulated MMIO pages, UART capture.
+ * Tests actual shell.c/sys.c; does not run FPGA RTL or open a serial port. */
+#define _GNU_SOURCE
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
+#include "sys.h"
+
+static char captured[200000];
+static unsigned int captured_count;
+static unsigned int checks;
+static unsigned int crypto_calls;
+
+static void *map_mmio(uintptr_t address, size_t bytes)
+{
+#ifdef _WIN32
+    void *result=VirtualAlloc((void *)address,bytes,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
+    assert(result==(void *)address);
+#else
+    void *result=mmap((void *)address,bytes,PROT_READ|PROT_WRITE,
+                      MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED,-1,0);
+    assert(result!=MAP_FAILED);
+#endif
+    return result;
+}
+
+static void capture(char ch)
+{
+    assert(captured_count+1u<sizeof(captured));
+    captured[captured_count++]=ch;
+    captured[captured_count]='\0';
+}
+void uart_put_byte(uint8_t value) { capture((char)value); }
+void uart_console_putch(char ch) { capture(ch); }
+uint32_t uart_get_levels(void) { return (3u<<8)|2u; }
+void uart_crypto_demo(void) { ++crypto_calls; }
+
+static void check(int ok)
+{
+    ++checks;
+    assert(ok);
+}
+static void plain_text(char *dest)
+{
+    unsigned int i=0, j=0;
+    while (i<captured_count) {
+        if ((unsigned char)captured[i]==27 && captured[i+1]=='[') {
+            i+=2;
+            while (i<captured_count && captured[i]!='m') ++i;
+            if (i<captured_count) ++i;
+        } else dest[j++]=captured[i++];
+    }
+    dest[j]='\0';
+}
+static void execute_expect(const char *command, const char *expected)
+{
+    char plain[8192];
+    captured_count=0;
+    captured[0]='\0';
+    shell_execute(command);
+    plain_text(plain);
+    if (strcmp(plain,expected)!=0)
+        fprintf(stderr,"Command: %s\nExpected: [%s]\nActual: [%s]\n",command,expected,plain);
+    check(strcmp(plain,expected)==0);
+}
+
+int main(void)
+{
+    volatile unsigned char *chars=(volatile unsigned char *)VGA_START;
+    volatile unsigned char *attrs=(volatile unsigned char *)VGA_ATTR_START;
+    unsigned int i;
+    (void)map_mmio(VGA_START,0x11000);
+    (void)map_mmio(TIMER_BASE,4096);
+    *(volatile uint32_t *)TIMER_LOW_ADDR=12345;
+
+    vga_init();
+    for(i=0;i<8192;i++) check(chars[i]==' ' && attrs[i]==CONSOLE_WHITE);
+    shell_prompt();
+    check(memcmp((const void *)chars,"MyOS > ",7)==0);
+    for(i=0;i<7;i++) check(attrs[i]==CONSOLE_GREEN);
+    vga_putch('9'); check(chars[7]=='9' && attrs[7]==CONSOLE_WHITE);
+    check(strstr(captured,"\033[0;32;40m")!=NULL);
+    check(strstr(captured,"\033[0;37;40m")!=NULL);
+
+    execute_expect("echo 12345","12345\n");
+    execute_expect("echo Hello 2026","Hello 2026\n");
+    execute_expect("echo A  B !  ","A  B !  \n");
+    execute_expect("echo 1+2","1+2\n");
+    execute_expect("echo \"42\"","\"42\"\n");
+    execute_expect("echo", "\n");
+    execute_expect("  echo   42", "42\n");
+    execute_expect("   ", "");
+    execute_expect("ls","ls  man  echo  hello  time  fib  uart  crypt\n");
+    check(strstr(captured,"\033[0;36;40m")!=NULL);
+    execute_expect("man fib","fib - manual\nUsage: fib N\nCalculate Fibonacci number, N=0..46.\nExample: fib 9\nResult: fib(9) = 34\n");
+    check(strstr(captured,"\033[0;33;40m")!=NULL);
+    execute_expect("man","Usage: man COMMAND\nls  man  echo  hello  time  fib  uart  crypt\n");
+    execute_expect("man fib extra","No manual entry. Use: man COMMAND; ls lists commands.\n");
+    execute_expect("man missing","No manual entry. Use: man COMMAND; ls lists commands.\n");
+    execute_expect("echoes 123","Unknown Command; use ls or man COMMAND.\n");
+    check(strstr(captured,"\033[0;31;40m")!=NULL);
+    execute_expect("ls files","Usage: ls\n");
+    execute_expect("hello extra","Usage: hello\n");
+    execute_expect("hello","Hello World!\n");
+    execute_expect("fib 9","fib(9) = 34\n");
+    execute_expect("fib 46","fib(46) = 1836311903\n");
+    execute_expect("fib","Usage: fib 0..46\n");
+    execute_expect("fib 47","Usage: fib 0..46\n");
+    execute_expect("fib 1 2","Usage: fib 0..46\n");
+    execute_expect("time","Time(us, low32): 12345\n");
+    execute_expect("uart","UART: 115200 8O1, polling, no flow control\nRX queued: 2, TX queued: 3\n");
+    execute_expect("crypt",""); check(crypto_calls==1);
+
+    /* Newline at row 29 scrolls both planes by one row. */
+    captured_count=0;
+    vga_init();
+    for(i=0;i<30;i++) {
+        console_set_color((uint8_t)(i%7u+1u));
+        vga_putch((char)('A'+i%26u));
+        vga_putch('\n');
+    }
+    for(i=0;i<29;i++) {
+        check(chars[i*128u]==(unsigned char)('A'+(i+1u)%26u));
+        check(attrs[i*128u]==(i+1u)%7u+1u);
+    }
+    check(chars[29u*128u]==' ' && attrs[29u*128u]==CONSOLE_WHITE);
+    console_set_color(CONSOLE_RED); vga_putch('X'); vga_putch('\b');
+    check(chars[29u*128u]==' ' && attrs[29u*128u]==CONSOLE_RED);
+    console_set_color(CONSOLE_WHITE); vga_putch('2');
+    check(chars[29u*128u]=='2' && attrs[29u*128u]==CONSOLE_WHITE);
+    /* Auto-wrap at 70 columns and erasing across a row retain attributes. */
+    vga_init(); console_set_color(CONSOLE_CYAN);
+    for(i=0;i<70;i++) vga_putch('x');
+    check(*(volatile uint32_t *)DISP_CURSOR_ROW==1);
+    check(*(volatile uint32_t *)DISP_CURSOR_COL==0);
+    vga_putch('\b');
+    check(chars[69]==' ' && attrs[69]==CONSOLE_CYAN);
+    check(*(volatile uint32_t *)DISP_CURSOR_ROW==0);
+    check(*(volatile uint32_t *)DISP_CURSOR_COL==69);
+    printf("Console host tests: %u checks, PASS\n",checks);
+    return 0;
+}

@@ -2,7 +2,7 @@
 // VGA 时序控制模块
 //
 // 显示模式：
-// 可见画面 640 × 480，使用 25 MHz 像素时钟。
+// 可见画面 640 × 480，使用 50 MHz 系统时钟、25 MHz 像素推进率。
 // 每行共 800 个像素时钟，每帧共 525 行。
 // 对应帧率约为 59.52 Hz。
 //
@@ -38,8 +38,13 @@
 //
 // ============================================================
 
-module vga_ctrl (
-    input  wire        clk,        // 25 MHz 像素时钟
+`include "soc_defs.vh"
+
+module vga_ctrl #(
+    parameter integer CLOCK_HZ = `SOC_SYS_CLK_HZ,
+    parameter integer PIXEL_HZ = `SOC_PIXEL_CLK_HZ
+)(
+    input  wire        clk,        // 50 MHz 系统时钟
     input  wire        reset,      // 高电平同步复位
 
     input  wire [11:0] pixel_data, // renderer 输出的两级延迟颜色
@@ -86,6 +91,12 @@ module vga_ctrl (
     // 扫描计数器
     // ========================================================
 
+    // CLOCK_HZ 必须为 PIXEL_HZ 的正整数倍；当前为 2。
+    // 这里只控制计数使能，存储器与像素/同步流水仍每拍更新。
+    localparam integer CYCLES_PER_PIXEL = CLOCK_HZ / PIXEL_HZ;
+    reg [31:0] pixel_phase;
+    wire pixel_advance = pixel_phase == CYCLES_PER_PIXEL - 1;
+
     reg [9:0] h_count;            // 当前行内的像素时钟计数
     reg [9:0] v_count;            // 当前帧内的行计数
 
@@ -93,8 +104,10 @@ module vga_ctrl (
         if (reset) begin
             h_count <= 10'd0;
             v_count <= 10'd0;
+            pixel_phase <= 0;
         end
-        else begin
+        else if (pixel_advance) begin
+            pixel_phase <= 0;
             if (h_count == H_TOTAL - 10'd1) begin
                 h_count <= 10'd0;
 
@@ -106,6 +119,8 @@ module vga_ctrl (
             else begin
                 h_count <= h_count + 10'd1;
             end
+        end else begin
+            pixel_phase <= pixel_phase + 1;
         end
     end
 

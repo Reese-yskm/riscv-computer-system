@@ -10,8 +10,8 @@
 `define SOC_STRB_WIDTH       4              // 每个写使能位对应一个字节
 
 `define SOC_BOARD_CLK_HZ     100_000_000    // 板载输入时钟：100 MHz
-`define SOC_SYS_CLK_HZ       25_000_000     // 基础系统时钟：25 MHz
-`define SOC_PIXEL_CLK_HZ     25_000_000     // VGA 像素时钟：25 MHz
+`define SOC_SYS_CLK_HZ       50_000_000     // 系统目标时钟：50 MHz，需实现时序验收
+`define SOC_PIXEL_CLK_HZ     25_000_000     // VGA 像素推进率：25 MHz，不是独立时钟
 
 `define SOC_RESET_PC         32'h0000_0000 // CPU 复位后的取指地址
 
@@ -40,13 +40,16 @@
 
 // ============================================================
 // 字符显存
-// 每个字符使用一个字节，保存 ASCII 码。
+// 每个字符保存 ASCII 码，相同索引另有一个颜色属性字节。
+// 属性高四位为背景，低四位为前景；默认 0x07，黑底白字。
 // 共缓存 64 行，每行地址跨度为 128 字节。
 // 每行前 70 字节用于字符，其余字节保留。
 // ============================================================
 
 `define SOC_VRAM_BASE        32'h0020_0000 // 字符显存起始地址
-`define SOC_VRAM_BYTES       32'h0000_2000 // 字符显存容量：8 KiB
+`define SOC_VRAM_BYTES       32'h0000_4000 // 字符及属性窗口：16 KiB
+`define SOC_TEXT_PLANE_BYTES 32'h0000_2000 // 每平面 8192 个单字节单元
+`define SOC_ATTR_BASE        32'h0020_2000 // 颜色属性起始地址
 
 `define SOC_TEXT_COLS        70            // 屏幕可见字符列数
 `define SOC_TEXT_ROWS        30            // 屏幕可见字符行数

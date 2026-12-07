@@ -29,7 +29,7 @@ module tb_soc_devices;
     reg clk = 1'b0;
     reg reset = 1'b1;
 
-    always #20 clk = ~clk; // 25 MHz
+    always #10 clk = ~clk; // 50 MHz
 
     localparam [31:0] IMEM    = 32'h0000_0000;
     localparam [31:0] DMEM    = 32'h0010_0000;
@@ -162,11 +162,13 @@ module tb_soc_devices;
     // ========================================================
 
     reg  [12:0] char_addr = 13'd0;
+    wire [7:0]  char_attr;
     wire [7:0]  char_data;
 
     text_vram u_text_vram (
         `CONNECT_BUS(2),
         .char_addr (char_addr),
+        .char_attr (char_attr),
         .char_data (char_data)
     );
 
@@ -554,7 +556,19 @@ module tb_soc_devices;
         read_expect(32'h0020_1FFC, 32'h3938_3736);
         check_character(13'd8191, 8'h39);
 
-        local_error(0, 32'h0020_2000);
+        read_expect(32'h0020_2000, 32'h0707_0707);
+        write_expect(32'h0020_2000, 32'h0603_0201, 4'b1111, 0);
+        read_expect(32'h0020_2000, 32'h0603_0201);
+        read_expect(VRAM, 32'h445A_4241);
+        write_expect(32'h0020_2000, 32'h0000_0500, 4'b0010, 0);
+        read_expect(32'h0020_2000, 32'h0603_0501);
+        write_expect(VRAM, 32'h0000_4200, 4'b0010, 0);
+        read_expect(32'h0020_2000, 32'h0603_0701);
+        check_character(0,8'h41);
+        check(char_attr===8'h01,"Display attribute matches character index");
+        check_character(1,8'h42);
+        check(char_attr===8'h07,"Character byte write resets only its own attribute");
+        local_error(0, 32'h0020_4000);
 
         $display("CASE: display registers");
 
@@ -762,6 +776,7 @@ module tb_soc_devices;
         read_expect(32'h0011_FFFC, 32'hDEAD_BEEF);
         read_expect(VRAM, 32'h445A_4241);
         check_character(2, 8'h5A);
+        read_expect(32'h0020_2000,32'h0603_0701);
 
         access_bus(0, TIMER, 0, 0, 0, value);
         check(value < 100, "Timer must restart after reset");

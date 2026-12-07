@@ -21,8 +21,8 @@
 //
 // 测试中的 renderer 参数 CLOCK_HZ 设置为 100，
 // 使闪烁状态每 50 拍翻转一次，方便快速观察。
-// clk 本身仍为 25 MHz。
-// 正式 system_top 仍使用 25000000 参数，无需修改。
+// clk 本身仍为 50 MHz。
+// 正式 system_top 仍使用 50000000 参数，无需修改。
 //
 // 本测试没有 CPU、时钟 IP、按钮消抖或物理显示器。
 // ============================================================
@@ -32,7 +32,7 @@ module tb_display;
     reg clk = 1'b0;
     reg reset = 1'b1;
 
-    always #20 clk = ~clk;
+    always #10 clk = ~clk;
 
     // ========================================================
     // 两个由测试平台驱动的访问端口
@@ -50,6 +50,7 @@ module tb_display;
     wire [1:0]  rsp_error;
 
     wire [12:0] char_addr;
+    wire [7:0]  char_attr;        // 与 ASCII 同拍的颜色属性
     wire [7:0]  char_data;
 
     wire [11:0] font_addr;
@@ -101,6 +102,7 @@ module tb_display;
         .rsp_error (rsp_error[0]),
 
         .char_addr (char_addr),
+        .char_attr (char_attr),
         .char_data (char_data)
     );
 
@@ -151,6 +153,7 @@ module tb_display;
         .cursor_blink  (cursor_blink),
 
         .char_addr (char_addr),
+        .char_attr (char_attr),
         .char_data (char_data),
 
         .font_addr (font_addr),
@@ -182,6 +185,7 @@ module tb_display;
     // ========================================================
 
     reg [7:0] expected_chars [0:8191];
+    reg [7:0] expected_attrs [0:8191];
     reg [11:0] expected_font [0:4095];
 
     integer expected_top = 0;
@@ -217,6 +221,20 @@ module tb_display;
     // 独立像素参考模型
     // 使用整数除法和模运算计算行列及物理行。
     // ========================================================
+
+    // 独立调色板模型：按位构造 RGB，编号 7 保留纯白。
+    function automatic [11:0] reference_palette(input logic [3:0] color);
+        integer low_level, high_level;
+        integer r, g, b;
+        begin
+            low_level=color[3]?6:0;
+            high_level=color[3]?15:12;
+            r=color[0]?high_level:low_level;
+            g=color[1]?high_level:low_level;
+            b=color[2]?high_level:low_level;
+            reference_palette=(color==7)?12'hFFF:{r[3:0],g[3:0],b[3:0]};
+        end
+    endfunction
 
     function automatic [11:0] reference_color(
         input integer x,
@@ -274,8 +292,10 @@ module tb_display;
                          (glyph_x == 8))
                     );
 
-                if (glyph_on || cursor_on)
-                    reference_color = 12'hFFF;
+                if (cursor_on) reference_color = 12'hFFF;
+                else if (glyph_on)
+                    reference_color = reference_palette(expected_attrs[character_index][3:0]);
+                else reference_color = reference_palette(expected_attrs[character_index][7:4]);
             end
         end
     endfunction
@@ -284,6 +304,7 @@ module tb_display;
     // 独立扫描、同步延迟和闪烁参考模型
     // ========================================================
 
+    integer ref_phase = 0; // 两个系统周期对应一个像素
     integer ref_h = 0;
     integer ref_v = 0;
     integer ref_frames = 0;
@@ -301,6 +322,7 @@ module tb_display;
     reg [11:0] ref_pixel_d1 = 12'd0;
     reg [11:0] ref_pixel_d2 = 12'd0;
     reg [7:0] ref_char_data = 8'd0;
+    reg [7:0] ref_char_attr = 8'h07; // 独立属性参考，直接检测漏接与错位
     reg [11:0] ref_font_data = 12'd0;
 
     integer current_x;
@@ -315,6 +337,7 @@ module tb_display;
 
     always @(posedge clk) begin
         if (reset) begin
+            ref_phase <= 0;
             ref_h <= 0;
             ref_v <= 0;
             ref_frames <= 0;
@@ -332,6 +355,7 @@ module tb_display;
             ref_pixel_d1 <= 12'd0;
             ref_pixel_d2 <= 12'd0;
             ref_char_data <= 8'd0;
+            ref_char_attr <= 8'h07;
             ref_font_data <= 12'd0;
 
             active_pixels = 0;
@@ -377,6 +401,7 @@ module tb_display;
             end
 
             ref_char_data <= expected_chars[expected_char_addr];
+            ref_char_attr <= expected_attrs[expected_char_addr];
             ref_font_data <= expected_font[font_addr];
 
             ref_pixel_d1 <= reference_color(
@@ -403,20 +428,24 @@ module tb_display;
                 ref_blink_count <= ref_blink_count + 1;
             end
 
-            if (ref_h == 799) begin
-                ref_h <= 0;
+            if (ref_phase==1) begin
+                ref_phase<=0;
+                if (ref_h == 799) begin
+                    ref_h <= 0;
 
-                if (ref_v == 524) begin
-                    ref_v <= 0;
-                    ref_frames <= ref_frames + 1;
+                    if (ref_v == 524) begin
+                        ref_v <= 0;
+                        ref_frames <= ref_frames + 1;
+                    end
+                    else begin
+                        ref_v <= ref_v + 1;
+                    end
                 end
                 else begin
-                    ref_v <= ref_v + 1;
+                    ref_h <= ref_h + 1;
                 end
-            end
-            else begin
-                ref_h <= ref_h + 1;
-            end
+
+            end else ref_phase<=ref_phase+1;
 
             // 等待 DUT 和参考流水寄存器完成非阻塞更新。
             #1;
@@ -425,6 +454,11 @@ module tb_display;
                 check(
                     char_data === ref_char_data,
                     "Synchronous character read mismatch"
+                );
+
+                check(
+                    char_attr === ref_char_attr,
+                    "Synchronous color attribute read mismatch (check VRAM output driver)"
                 );
 
                 check(
@@ -461,6 +495,18 @@ module tb_display;
                 end
             end
         end
+    end
+
+    realtime previous_line_edge=0;
+    integer line_period_checks=0;
+    always @(posedge hsync) begin
+        if (!reset && previous_line_edge!=0 && line_period_checks<8) begin
+            check(($realtime-previous_line_edge>=31999.9) &&
+                  ($realtime-previous_line_edge<=32000.1),
+                  "Physical VGA line period must remain 32 us at 50 MHz");
+            line_period_checks=line_period_checks+1;
+        end
+        if (!reset) previous_line_edge=$realtime;
     end
 
     // ========================================================
@@ -507,10 +553,22 @@ module tb_display;
             if (target == 0) begin
                 offset = address - 32'h0020_0000;
 
-                expected_chars[offset + 0] = value[7:0];
-                expected_chars[offset + 1] = value[15:8];
-                expected_chars[offset + 2] = value[23:16];
-                expected_chars[offset + 3] = value[31:24];
+                if (offset>=8192) begin
+                    offset=offset-8192;
+                    expected_attrs[offset + 0] = value[7:0];
+                    expected_attrs[offset + 1] = value[15:8];
+                    expected_attrs[offset + 2] = value[23:16];
+                    expected_attrs[offset + 3] = value[31:24];
+                end else begin
+                    expected_chars[offset + 0] = value[7:0];
+                    expected_chars[offset + 1] = value[15:8];
+                    expected_chars[offset + 2] = value[23:16];
+                    expected_chars[offset + 3] = value[31:24];
+                    expected_attrs[offset + 0] = 7;
+                    expected_attrs[offset + 1] = 7;
+                    expected_attrs[offset + 2] = 7;
+                    expected_attrs[offset + 3] = 7;
+                end
             end
             else begin
                 case (address - 32'h0021_0000)
@@ -563,6 +621,8 @@ module tb_display;
     integer i;
     integer on_count;
     integer off_count;
+    integer color_group, px, py;
+    reg [31:0] color_word;
 
     reg [7:0] character_a;
     reg [7:0] character_b;
@@ -570,8 +630,10 @@ module tb_display;
     reg [31:0] row_word;
 
     initial begin
-        for (i = 0; i < 8192; i = i + 1)
+        for (i = 0; i < 8192; i = i + 1) begin
             expected_chars[i] = 8'h20;
+            expected_attrs[i] = 8'h07;
+        end
 
         fd = $fopen("ascii_font.mem", "r");
 
@@ -628,9 +690,10 @@ module tb_display;
         wait (ref_frames == 1);
         @(negedge clk);
 
+        check(line_period_checks==8,"Independent VGA line-period checks completed");
         check(
-            active_pixels == 640 * 480,
-            "A frame must contain exactly 640x480 active pixels"
+            active_pixels == 2 * 640 * 480,
+            "A frame must contain 640x480 pixels held for two system cycles"
         );
 
         check(white_pixels > 0, "Frame must contain visible glyphs");
@@ -759,6 +822,32 @@ module tb_display;
 
         check(char_data === 8'h41,
               "Changing top row must change character mapping");
+
+        $display("CASE: independent per-character foreground/background and pipeline");
+        write_device(0,32'h00200000,32'h44434241);
+        for(color_group=0;color_group<4;color_group=color_group+1) begin
+            for(i=0;i<4;i=i+1)
+                color_word[i*8 +: 8]=((15-color_group*4-i)<<4)|(color_group*4+i);
+            write_device(0,32'h00202000,color_word);
+            for(py=0;py<16;py=py+1)
+                for(px=0;px<36;px=px+1)
+                    sample_pixel(px,py,reference_color(px,py,1'b1));
+            sample_pixel(630,0,12'h000);
+        end
+        // 光标覆盖彩色背景，仍为白色；属性沿循环行映射移动。
+        write_device(1,32'h0021000C,1);
+        write_device(1,32'h00210004,0);
+        write_device(1,32'h00210008,0);
+        sample_pixel(0,0,12'hFFF);
+        write_device(1,32'h0021000C,0);
+        write_device(0,32'h00203F80,32'h06030201);
+        write_device(1,32'h00210000,63);
+        for(px=0;px<36;px=px+1)
+            sample_pixel(px,3,reference_color(px,3,1'b1));
+        // 旧字符写入应恢复白色属性，颜色写入不得修改 ASCII。
+        write_device(1,32'h00210000,0);
+        write_device(0,32'h00200000,32'h44434241);
+        check(char_attr==7,"legacy character write resets color");
 
         $display("----------------------------------------");
         $display("Checks: %0d Errors: %0d", checks, errors);
