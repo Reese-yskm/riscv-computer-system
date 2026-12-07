@@ -25,8 +25,41 @@
 #define TIMER_BASE         0x00500000u
 #define TIMER_LOW_ADDR     (TIMER_BASE + 0x00u)
 
+/* UART 固定 115200、8O1；SW15=0 键盘输入，SW15=1 串口输入。 */
+#define UART_BASE             0x00600000u
+#define UART_TXDATA_ADDR      (UART_BASE + 0x00u)
+#define UART_RXDATA_ADDR      (UART_BASE + 0x04u)
+#define UART_STATUS_ADDR      (UART_BASE + 0x08u)
+#define UART_ERRORS_ADDR      (UART_BASE + 0x0Cu)
+#define UART_LEVELS_ADDR      (UART_BASE + 0x10u)
+#define UART_BAUD_ADDR        (UART_BASE + 0x14u)
+#define UART_STATUS_RX_VALID  (1u << 0)
+#define UART_STATUS_TX_READY  (1u << 1)
+#define UART_STATUS_TX_IDLE   (1u << 2)
+#define UART_ERROR_PARITY     (1u << 0)
+#define UART_ERROR_FRAME      (1u << 1)
+#define UART_ERROR_OVERFLOW   (1u << 2)
+#define UART_ERROR_ZERO_KEY   (1u << 3)
+#define UART_ERROR_MASK       15u
+#define UART_CRYPT_STATE_ADDR (UART_BASE + 0x20u)
+#define UART_CRYPT_DATA_ADDR  (UART_BASE + 0x24u)
+#define UART_CRYPT_KEY_ADDR   (UART_BASE + 0x28u)
+#define UART_CRYPT_COUNT_ADDR (UART_BASE + 0x2Cu)
+void uart_crypto_demo(void);
+
+void uart_init(void);
+int uart_try_get(uint8_t *value);
+void uart_put_byte(uint8_t value);
+void uart_discard_rx(void);
+uint32_t uart_get_errors(void);
+uint32_t uart_get_levels(void);
+void uart_clear_errors(uint32_t mask);
+void uart_console_putch(char ch);
+int console_uart_selected(void);
+
 void vga_init(void);
 void putch(char ch);
+void vga_putch(char ch); /* 只显示，不镜像到串口，供原始密文输出使用。 */
 void putstr(const char *s);
 void print_int(int n);
 void print_uint32(uint32_t n);

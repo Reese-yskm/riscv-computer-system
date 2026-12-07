@@ -19,6 +19,8 @@
 // 程序直接在测试平台中生成，不依赖 C 工具链或外部文件。
 // 通过 EBREAK 或预期错误停止。
 // 检查寄存器、存储器、停止原因及请求稳定性。
+// 扩展：八条 RV32M 指令、边界值、连续运算、前转和 load 相关。
+// 乘除法采用宽位数参考模型检查，不依赖外部程序镜像。
 //
 // 本文件只用于仿真，不加入综合。
 // ============================================================
@@ -139,6 +141,10 @@ module tb_cpu_core;
     integer commit_count = 0;
     integer if_wait_count = 0;
     integer data_wait_count = 0;
+    integer extra_data_delay = 0; // 专项测试延长 MEM 等待，不改变默认场景。
+    integer muldiv_start_count = 0;
+    integer muldiv_finish_count = 0;
+    integer muldiv_hold_count = 0;
 
     reg if_busy = 1'b0;
     integer if_delay = 0;
@@ -172,6 +178,9 @@ module tb_cpu_core;
             commit_count   <= 0;
             if_wait_count  <= 0;
             data_wait_count <= 0;
+            muldiv_start_count <= 0;
+            muldiv_finish_count <= 0;
+            muldiv_hold_count <= 0;
 
             if_busy          <= 1'b0;
             if_delay         <= 0;
@@ -194,6 +203,13 @@ module tb_cpu_core;
         end
         else begin
             cycle_count <= cycle_count + 1;
+
+            if (dut.muldiv_op_valid && dut.muldiv_op_ready)
+                muldiv_start_count <= muldiv_start_count + 1;
+            if (dut.muldiv_result_valid && dut.muldiv_result_ready)
+                muldiv_finish_count <= muldiv_finish_count + 1;
+            if (dut.muldiv_result_valid && !dut.muldiv_result_ready)
+                muldiv_hold_count <= muldiv_hold_count + 1;
 
             if (if_req_valid && !if_req_ready)
                 if_wait_count <= if_wait_count + 1;
@@ -262,7 +278,7 @@ module tb_cpu_core;
 
             if (data_req_valid && data_req_ready) begin
                 data_busy  <= 1'b1;
-                data_delay <= 5 + cycle_count[5:3];
+                data_delay <= 5 + cycle_count[5:3] + extra_data_delay;
 
                 data_pending_data  <= 32'd0;
                 data_pending_error <= 1'b0;
@@ -527,6 +543,74 @@ module tb_cpu_core;
     endtask
 
     // ========================================================
+    // RV32M 参考结果与常量装载
+    // /、% 仅用于测试参考，CPU 除法硬件为逐位迭代。
+    // ========================================================
+
+    function automatic [31:0] reference_result(
+        input logic [31:0] a,
+        input logic [31:0] b,
+        input logic [2:0] f
+    );
+        reg signed [63:0] sa, sb, ub_signed;
+        reg signed [63:0] signed_product;
+        reg [63:0] ua, ub, unsigned_product;
+        begin
+            sa = {{32{a[31]}}, a};
+            sb = {{32{b[31]}}, b};
+            ua = {32'd0, a};
+            ub = {32'd0, b};
+            ub_signed = $signed({32'd0, b});
+            unsigned_product = ua * ub;
+            reference_result = 32'd0;
+
+            case (f)
+                3'd0: reference_result = unsigned_product[31:0];
+                3'd1: begin
+                    signed_product = sa * sb;
+                    reference_result = signed_product[63:32];
+                end
+                3'd2: begin
+                    signed_product = sa * ub_signed;
+                    reference_result = signed_product[63:32];
+                end
+                3'd3: reference_result = unsigned_product[63:32];
+                3'd4, 3'd6: begin
+                    if (b == 0)
+                        reference_result = f[1] ? a : 32'hFFFF_FFFF;
+                    else if ((a == 32'h8000_0000) &&
+                             (b == 32'hFFFF_FFFF))
+                        reference_result = f[1] ? 32'd0 : 32'h8000_0000;
+                    else if (f[1])
+                        reference_result = 32'(sa % sb);
+                    else
+                        reference_result = 32'(sa / sb);
+                end
+                3'd5: reference_result = (b == 0)
+                    ? 32'hFFFF_FFFF : 32'(ua / ub);
+                3'd7: reference_result = (b == 0)
+                    ? a : 32'(ua % ub);
+            endcase
+        end
+    endfunction
+
+    task automatic emit_constant(input logic [4:0] rd,
+                                 input logic [31:0] value);
+        reg [31:0] rounded;
+        begin
+            rounded = value + 32'h0000_0800;
+            emit(enc_u(7'h37, rd, rounded[31:12]));
+            emit(enc_i(7'h13, 0, rd, rd, {20'd0, value[11:0]}));
+        end
+    endtask
+
+    integer m_operation;
+    integer m_vector;
+    reg [31:0] m_a [0:11];
+    reg [31:0] m_b [0:11];
+    reg [31:0] m_expected;
+
+    // ========================================================
     // 主测试
     // ========================================================
 
@@ -737,6 +821,192 @@ module tb_cpu_core;
         check(commit_count > 50, "Main program executed enough instructions");
 
         // ----------------------------------------------------
+        // RV32M 边界：八条指令均经真实译码、EX、MEM、WB。
+        // 结果立即被 ADDI 和 store 使用，覆盖前转和写回。
+        // ----------------------------------------------------
+
+        m_a[0] = 0;             m_b[0] = 0;
+        m_a[1] = 1;             m_b[1] = 0;
+        m_a[2] = 32'hFFFF_FFFF; m_b[2] = 0;
+        m_a[3] = 32'h8000_0000; m_b[3] = 32'hFFFF_FFFF;
+        m_a[4] = 32'h8000_0000; m_b[4] = 1;
+        m_a[5] = 32'h7FFF_FFFF; m_b[5] = 32'hFFFF_FFFF;
+        m_a[6] = 32'hFFFF_FFF9; m_b[6] = 3;
+        m_a[7] = 7;             m_b[7] = 32'hFFFF_FFFD;
+        m_a[8] = 32'hFFFF_FFF9; m_b[8] = 32'hFFFF_FFFD;
+        m_a[9] = 32'hFFFF_FFFF; m_b[9] = 32'hFFFF_FFFF;
+        m_a[10] = 32'h8765_4321; m_b[10] = 32'h1234_5678;
+        m_a[11] = 3;            m_b[11] = 32'h8000_0000;
+
+        for (m_vector = 0; m_vector < 12; m_vector = m_vector + 1) begin
+            for (m_operation = 0; m_operation < 8;
+                 m_operation = m_operation + 1) begin
+                clear_program();
+                emit(enc_u(7'h37, 20, 20'h00100));
+                emit_constant(1, m_a[m_vector]);
+                emit_constant(2, m_b[m_vector]);
+                emit(enc_r(7'h01, m_operation[2:0], 3, 1, 2));
+                emit(enc_i(7'h13, 0, 4, 3, 1));
+                emit(enc_s(2, 20, 3, 0));
+                emit(enc_s(2, 20, 4, 4));
+                end_pc = p * 4;
+                emit(32'h0010_0073);
+                emit(enc_s(2, 20, 1, 8));
+
+                m_expected = reference_result(m_a[m_vector],
+                                               m_b[m_vector],
+                                               m_operation[2:0]);
+                reset_cpu();
+                run_until_halt($sformatf("RV32M op=%0d vector=%0d",
+                               m_operation, m_vector),
+                               5, end_pc, 32'h0010_0073);
+
+                check(muldiv_start_count == 1 && muldiv_finish_count == 1,
+                      "Each M instruction starts and completes exactly once");
+                check(dut.u_regfile.regs[3] === m_expected,
+                      "M instruction register result");
+                check(dut.u_regfile.regs[4] === (m_expected + 32'd1),
+                      "M result must forward to ALU");
+                check(ram[0] === m_expected,
+                      "M result must forward to store");
+                check(ram[1] === (m_expected + 32'd1),
+                      "Dependent ALU result must reach RAM");
+                check(ram[2] === 32'd0 && store_count == 2,
+                      "No younger store or duplicate M side effect");
+            end
+        end
+
+        // ----------------------------------------------------
+        // 混合依赖：M->M、load->DIV、M->branch，rd=rs1、rd=x0。
+        // ----------------------------------------------------
+
+        clear_program();
+        emit(enc_u(7'h37, 20, 20'h00100));
+        emit_constant(1, 32'hFFFF_FFF9); // -7
+        emit_constant(2, 32'd3);
+        emit(enc_r(7'h01, 0, 3, 1, 2)); // -21
+        emit(enc_r(7'h01, 4, 4, 3, 2)); // -7
+        emit(enc_r(7'h01, 6, 5, 3, 2)); // 0
+        emit(enc_r(7'h01, 1, 6, 1, 2)); // high signed = -1
+        emit(enc_r(7'h01, 2, 7, 1, 2)); // high mixed = -1
+        emit(enc_r(7'h01, 3, 8, 1, 2)); // high unsigned = 2
+        emit(enc_r(7'h01, 5, 9, 1, 2));
+        emit(enc_r(7'h01, 7, 10, 1, 2));
+        emit(enc_i(7'h13, 0, 11, 4, 8)); // 1
+        emit(enc_s(2, 20, 11, 0));
+        emit(enc_i(7'h03, 2, 12, 20, 0));
+        emit(enc_r(7'h01, 4, 13, 3, 12)); // load->DIV = -21
+        emit(enc_s(2, 20, 13, 4));
+        emit(enc_b(0, 5, 0, 8));
+        emit(enc_r(7'h01, 0, 14, 2, 2)); // wrong path
+        emit(enc_r(7'h01, 0, 0, 1, 2));  // rd=x0
+        emit(enc_r(7'h01, 4, 0, 1, 2));  // rd=x0
+        emit(enc_r(7'h01, 0, 2, 2, 2));  // rd=rs1=rs2, result 9
+        emit(enc_r(7'h01, 4, 2, 2, 12)); // 9/1
+        end_pc = p * 4;
+        emit(32'h0010_0073);
+        emit(enc_r(7'h01, 4, 15, 1, 2)); // younger than stop
+        emit(enc_s(2, 20, 1, 8));
+
+        reset_cpu();
+        run_until_halt("RV32M mixed dependencies", 5, end_pc, 32'h0010_0073);
+        check(dut.u_regfile.regs[0] === 0, "M instructions preserve x0");
+        check(dut.u_regfile.regs[2] === 9, "M rd/rs1/rs2 overlap");
+        check(dut.u_regfile.regs[3] === 32'hFFFF_FFEB, "MUL signed low");
+        check(dut.u_regfile.regs[4] === 32'hFFFF_FFF9, "MUL to DIV dependency");
+        check(dut.u_regfile.regs[5] === 0, "REM dependency");
+        check(dut.u_regfile.regs[6] === 32'hFFFF_FFFF, "MULH high");
+        check(dut.u_regfile.regs[7] === 32'hFFFF_FFFF, "MULHSU high");
+        check(dut.u_regfile.regs[8] === 2, "MULHU high");
+        check(dut.u_regfile.regs[9] === reference_result(32'hFFFF_FFF9, 3, 5),
+              "DIVU unsigned dependency");
+        check(dut.u_regfile.regs[10] === reference_result(32'hFFFF_FFF9, 3, 7),
+              "REMU unsigned dependency");
+        check(dut.u_regfile.regs[13] === 32'hFFFF_FFEB, "Load to DIV dependency");
+        check(dut.u_regfile.regs[14] === 0, "Taken branch must flush wrong-path M");
+        check(dut.u_regfile.regs[15] === 0, "Younger DIV must not survive stop");
+        check(ram[0] === 1 && ram[1] === 32'hFFFF_FFEB && ram[2] === 0,
+              "Mixed M RAM results");
+        check(store_count == 2, "Mixed M stores execute once");
+        check(muldiv_start_count == 13 && muldiv_finish_count == 13,
+              "Mixed M instructions execute exactly once");
+
+        // ----------------------------------------------------
+        // 较老 MEM 长时间等待：年轻 DIV 可先完成，但不能越过 MEM。
+        // ----------------------------------------------------
+
+        extra_data_delay = 120;
+        clear_program();
+        emit(enc_u(7'h37, 20, 20'h00100));
+        emit(enc_i(7'h13, 0, 1, 0, 17));
+        emit(enc_i(7'h13, 0, 2, 0, 3));
+        emit(enc_i(7'h03, 2, 22, 20, 0));
+        emit(enc_r(7'h01, 4, 3, 1, 2));
+        emit(enc_s(2, 20, 3, 4));
+        end_pc = p * 4;
+        emit(32'h0010_0073);
+        reset_cpu();
+        run_until_halt("DIV response held behind older MEM", 5,
+                       end_pc, 32'h0010_0073);
+        check(muldiv_hold_count > 0,
+              "M response backpressure must be exercised in CPU");
+        check(muldiv_start_count == 1 && muldiv_finish_count == 1,
+              "Held DIV response consumed once");
+        check(ram[1] === 5 && store_count == 1,
+              "Held DIV must reach store exactly once");
+
+        // ----------------------------------------------------
+        // 较老访存最终报错：清除 EX 中已完成但尚未消费的 DIV。
+        // ----------------------------------------------------
+
+        clear_program();
+        emit(enc_u(7'h37, 20, 20'h00600));
+        emit(enc_i(7'h13, 0, 1, 0, 17));
+        emit(enc_i(7'h13, 0, 2, 0, 3));
+        emit(enc_i(7'h03, 2, 22, 20, 0));
+        emit(enc_r(7'h01, 4, 3, 1, 2));
+        emit(enc_r(7'h01, 0, 4, 1, 2));
+        reset_cpu();
+        run_until_halt("Older MEM fault cancels DIV", 9, 12, 32'h0060_0000);
+        check(muldiv_start_count == 1 && muldiv_finish_count == 0,
+              "Fault must cancel outstanding M without completing it");
+        check(muldiv_hold_count > 0, "Cancelled DIV was waiting behind MEM");
+        check(dut.u_regfile.regs[3] === 0 && dut.u_regfile.regs[4] === 0,
+              "Younger M results must not survive older fault");
+        repeat (5) @(negedge clk);
+        check(!dut.muldiv_result_valid && !dut.EX_muldiv_started,
+              "Fault must clear M unit and start flag");
+        extra_data_delay = 0;
+
+        // ----------------------------------------------------
+        // CPU 运算中复位：新程序不能收到上次 DIV 的旧结果。
+        // ----------------------------------------------------
+
+        clear_program();
+        emit(enc_i(7'h13, 0, 1, 0, 17));
+        emit(enc_i(7'h13, 0, 2, 0, 3));
+        emit(enc_r(7'h01, 4, 3, 1, 2));
+        emit(32'h0010_0073);
+        reset_cpu();
+        n = 0;
+        while (!dut.EX_muldiv_started && n < 2000) begin
+            @(negedge clk);
+            n = n + 1;
+        end
+        if (!dut.EX_muldiv_started) $fatal(1, "DIV did not start before reset");
+        reset = 1'b1;
+        clear_program();
+        emit(enc_i(7'h13, 0, 3, 0, 42));
+        emit(32'h0010_0073);
+        repeat (5) @(negedge clk);
+        reset = 1'b0;
+        run_until_halt("Reset during DIV", 5, 4, 32'h0010_0073);
+        check(dut.u_regfile.regs[3] === 42,
+              "Reset must discard old DIV result");
+        check(muldiv_start_count == 0 && muldiv_finish_count == 0,
+              "New program must not inherit an outstanding M operation");
+
+        // ----------------------------------------------------
         // 独立错误场景
         // 每次先执行一条正常写寄存器指令，
         // 检查更老的结果能否在错误停止前保留下来。
@@ -758,7 +1028,7 @@ module tb_cpu_core;
                 0: bad_instruction = enc_i(7'h03, 2, 2, 20, 2);
                 1: bad_instruction = enc_s(1, 20, 1, 1);
                 2: bad_instruction = enc_i(7'h03, 2, 2, 20, 0);
-                3: bad_instruction = enc_r(7'h01, 0, 3, 1, 1);
+                3: bad_instruction = enc_r(7'h02, 0, 3, 1, 1);
                 4: bad_instruction = 32'h0000_0073;
                 5: bad_instruction = enc_j(1, 2);
                 6: bad_instruction = enc_s(2, 20, 1, 0);
@@ -784,7 +1054,7 @@ module tb_cpu_core;
                 );
 
                 3: run_until_halt(
-                    "Unsupported M instruction", 3, 8, bad_instruction
+                    "Unsupported register instruction", 3, 8, bad_instruction
                 );
 
                 4: run_until_halt(

@@ -31,7 +31,7 @@ static void scroll(void)
     row=29;
 }
 
-void putch(char ch)
+void vga_putch(char ch)
 {
     if(ch=='\n') { col=0; ++row; }
     else if(ch=='\r') col=0;
@@ -45,6 +45,12 @@ void putch(char ch)
     }
     if(row>=30u) scroll();
     cursor_update();
+}
+
+void putch(char ch)
+{
+    uart_console_putch(ch);
+    vga_putch(ch);
 }
 
 void putstr(const char *s) { while(*s) putch(*s++); }

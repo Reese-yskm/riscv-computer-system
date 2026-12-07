@@ -55,19 +55,20 @@ module tb_soc_devices;
     wire [31:0] cpu_rsp_rdata;
     wire        cpu_rsp_error;
 
-    wire [6:0]   dev_req_valid;
-    wire [6:0]   dev_req_ready;
-    wire [223:0] dev_req_addr;
-    wire [6:0]   dev_req_write;
-    wire [223:0] dev_req_wdata;
-    wire [27:0]  dev_req_wstrb;
+    wire [7:0]   dev_req_valid;
+    wire [7:0]   dev_req_ready;
+    wire [255:0] dev_req_addr;
+    wire [7:0]   dev_req_write;
+    wire [255:0] dev_req_wdata;
+    wire [31:0]  dev_req_wstrb;
 
-    wire [6:0]   dev_rsp_valid;
-    wire [6:0]   dev_rsp_ready;
-    wire [223:0] dev_rsp_rdata;
-    wire [6:0]   dev_rsp_error;
+    wire [7:0]   dev_rsp_valid;
+    wire [7:0]   dev_rsp_ready;
+    wire [255:0] dev_rsp_rdata;
+    wire [7:0]   dev_rsp_error;
 
     soc_interconnect dut (
+        .loader_write_enable(1'b0),
         .clk   (clk),
         .reset (reset),
 
@@ -107,6 +108,7 @@ module tb_soc_devices;
     ) u_instruction_mem (
         .clk   (clk),
         .reset (reset),
+        .loader_write_enable(1'b0),
 
         .if_req_valid (1'b0),
         .if_req_ready (),
@@ -221,6 +223,15 @@ module tb_soc_devices;
         `CONNECT_BUS(6)
     );
 
+    // 7 号目标：UART。串行接收输入保持空闲高电平。
+    wire uart_serial_out;
+    uart_device u_uart_device (
+        .key_switches(8'h01), .key_button(1'b0),
+        `CONNECT_BUS(7),
+        .uart_rx (1'b1),
+        .uart_tx (uart_serial_out)
+    );
+
 `undef CONNECT_BUS
 
     // ========================================================
@@ -259,11 +270,11 @@ module tb_soc_devices;
             // 请求最多只能发给一个目标。
             check(
                 (dev_req_valid &
-                 (dev_req_valid - 7'd1)) == 7'd0,
+                 (dev_req_valid - 8'd1)) == 8'd0,
                 "Device request must be one-hot or zero"
             );
 
-            for (k = 0; k < 7; k = k + 1) begin
+            for (k = 0; k < 8; k = k + 1) begin
                 if (dev_req_valid[k] && dev_req_ready[k])
                     forwarded = forwarded + 1;
             end
@@ -496,7 +507,9 @@ module tb_soc_devices;
 
         local_error(1, IMEM);
         local_error(0, 32'h0001_0000);
-        local_error(0, 32'h0060_0000); // UART 尚未实现
+        local_error(0, 32'h0070_0000); // 尚未定义区域
+        read_expect(32'h0060_0008, 32'd6); // RX 空、TX 可写且空闲
+        read_expect(32'h0060_0014, 32'd115200);
         local_error(0, 32'h3000_0000); // Flash 尚未实现
         local_error(0, 32'h8000_0000); // DDR 尚未实现
         local_error(0, 32'hFFFF_FFFC);

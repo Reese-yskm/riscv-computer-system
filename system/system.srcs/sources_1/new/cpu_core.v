@@ -1,12 +1,12 @@
 `include "soc_defs.vh"
 
 // ============================================================
-// RV32I 五级流水线 CPU
+// RV32IM 五级流水线 CPU
 //
 // 流水线：
 // IF：cpu_fetch，负责握手取指及跳转后旧结果丢弃。
 // ID：指令译码、立即数生成、读取寄存器。
-// EX：操作数前转、ALU 运算、分支判断。
+// EX：操作数前转、ALU 运算、分支判断、多周期乘除法。
 // MEM：通过 cpu_lsu 完成 load/store。
 // WB：写回通用寄存器。
 //
@@ -21,6 +21,8 @@
 // 每一级使用 valid 标记是否包含有效指令。
 // MEM 等待访存时保留当前指令，并向前级施加背压。
 // WB 每周期可以提交一条指令，不设置外部背压。
+// EX 乘除法只启动一次，结果完成且 MEM 可接收后才向后交付。
+// 等待期间保留 EX 指令并阻塞年轻指令，较老 MEM/WB 可继续完成。
 // 气泡和被冲刷的指令不会产生寄存器或存储器副作用。
 //
 // 数据依赖：
@@ -48,6 +50,14 @@
 // 更老的 WB 指令仍可在停止当周期完成写回。
 // 出错指令及其后的指令不提交。
 // 停止后只能通过系统复位重新启动。
+//
+// 乘除法：
+// MUL、MULH、MULHSU、MULHU、DIV、DIVU、REM、REMU 全部支持。
+// 操作数先经过原有 MEM/WB 前转，再交给 muldiv_unit 锁存。
+// 除零及有符号除法溢出返回 ISA 规定结果，不作为异常停止。
+// 乘除法结果沿用 MEM/WB 和前转通路，不直接写寄存器堆。
+// 较老指令故障及系统复位会清除未完成运算。
+// 分支也在 EX，跳转时年轻指令尚不能启动乘除法。
 //
 // fault_cause：
 //  0：无错误
@@ -257,6 +267,8 @@ module cpu_core (
     wire       ID_illegal;
     wire       ID_is_fence;
     wire [1:0] ID_system_op;
+    wire       ID_is_muldiv;
+    wire [2:0] ID_muldiv_op;
 
     wire [31:0] ID_imm;
     wire [31:0] ID_rs1data;
@@ -285,7 +297,9 @@ module cpu_core (
 
         .illegal   (ID_illegal),
         .is_fence  (ID_is_fence),
-        .system_op (ID_system_op)
+        .system_op (ID_system_op),
+        .is_muldiv (ID_is_muldiv),
+        .muldiv_op (ID_muldiv_op)
     );
 
     imm_gen u_imm_gen (
@@ -395,6 +409,10 @@ module cpu_core (
     reg        EX_MemWr;
     reg [2:0]  EX_MemOP;
 
+    reg        EX_is_muldiv;
+    reg [2:0]  EX_muldiv_op;
+    reg        EX_muldiv_started; // 当前 EX 运算已交给执行单元
+
     reg [3:0]  EX_fault;
     reg [31:0] EX_fault_value;
 
@@ -406,7 +424,7 @@ module cpu_core (
     reg [31:0] MEM_pc;
     reg [31:0] MEM_instr;
 
-    reg [31:0] MEM_result;        // ALU 结果或原始访存地址
+    reg [31:0] MEM_result;        // ALU/乘除法结果或原始访存地址
     reg [31:0] MEM_store_data;    // store 的原始 rs2 数据
 
     reg [4:0]  MEM_rd;
@@ -647,6 +665,55 @@ module cpu_core (
     );
 
     // ========================================================
+    // EX：多周期乘除法
+    // 数据相关解决后接收操作数；开始后不重复发出请求。
+    // 结果在进入 MEM 时消费，MEM 阻塞时由单元保持结果。
+    // ========================================================
+
+    wire        muldiv_op_valid;
+    wire        muldiv_op_ready;
+    wire        muldiv_result_valid;
+    wire        muldiv_result_ready;
+    wire [31:0] muldiv_result_data;
+    wire        muldiv_result_error;
+    wire        EX_execution_complete;
+    wire [31:0] EX_execution_result;
+
+    assign muldiv_op_valid =
+        !reset && !halted && !mem_fault_event &&
+        EX_valid && EX_is_muldiv &&
+        (EX_fault == FAULT_NONE) &&
+        !EX_dependency_wait && !EX_muldiv_started;
+
+    assign muldiv_result_ready =
+        ex_fire && EX_is_muldiv && EX_muldiv_started &&
+        (EX_fault == FAULT_NONE);
+
+    assign EX_execution_complete =
+        (EX_fault != FAULT_NONE) || !EX_is_muldiv ||
+        (EX_muldiv_started && muldiv_result_valid);
+
+    assign EX_execution_result =
+        EX_is_muldiv ? muldiv_result_data : EX_alu_result;
+
+    muldiv_unit u_muldiv_unit (
+        .clk          (clk),
+        .reset        (reset),
+        .flush        (halted || mem_fault_event),
+
+        .op_valid     (muldiv_op_valid),
+        .op_ready     (muldiv_op_ready),
+        .op_a         (EX_src1),
+        .op_b         (EX_src2),
+        .op_funct3    (EX_muldiv_op),
+
+        .result_valid (muldiv_result_valid),
+        .result_ready (muldiv_result_ready),
+        .result_data  (muldiv_result_data),
+        .result_error (muldiv_result_error)
+    );
+
+    // ========================================================
     // EX：分支判断和目标地址
     // ========================================================
 
@@ -694,7 +761,14 @@ module cpu_core (
         EX_final_fault       = EX_fault;
         EX_final_fault_value = EX_fault_value;
 
-        if ((EX_fault == FAULT_NONE) && EX_branch_misaligned) begin
+        // 正常 M 编码不会产生 result_error；防御性保留非法诊断。
+        if ((EX_fault == FAULT_NONE) && EX_is_muldiv &&
+            EX_muldiv_started && muldiv_result_valid &&
+            muldiv_result_error) begin
+            EX_final_fault       = FAULT_ILLEGAL;
+            EX_final_fault_value = EX_instr;
+        end
+        else if ((EX_fault == FAULT_NONE) && EX_branch_misaligned) begin
             EX_final_fault       = FAULT_JUMP_ALIGN;
             EX_final_fault_value = EX_branch_target;
         end
@@ -710,7 +784,8 @@ module cpu_core (
         !mem_fault_event &&
         EX_valid &&
         mem_ready &&
-        !EX_dependency_wait;
+        !EX_dependency_wait &&
+        EX_execution_complete;
 
     assign ex_ready = !EX_valid || ex_fire;
 
@@ -758,6 +833,8 @@ module cpu_core (
             EX_MemtoReg    <= 1'b0;
             EX_MemWr       <= 1'b0;
             EX_MemOP       <= 3'd0;
+            EX_is_muldiv   <= 1'b0;
+            EX_muldiv_op   <= 3'd0;
 
             EX_fault       <= FAULT_NONE;
             EX_fault_value <= 32'd0;
@@ -791,6 +868,8 @@ module cpu_core (
                 EX_MemtoReg    <= ID_MemtoReg;
                 EX_MemWr       <= ID_MemWr;
                 EX_MemOP       <= ID_MemOP;
+                EX_is_muldiv   <= ID_is_muldiv;
+                EX_muldiv_op   <= ID_muldiv_op;
 
                 EX_fault       <= ID_fault;
                 EX_fault_value <= ID_fault_value;
@@ -812,6 +891,20 @@ module cpu_core (
             if (MEM_match_rs2 && MEM_forward_valid)
                 EX_rs2data <= MEM_forward_data;
         end
+    end
+
+    // ========================================================
+    // 当前 EX 指令的乘除法启动标志
+    // 指令离开或被清除时复位，新指令不得继承上一笔状态。
+    // ========================================================
+
+    always @(posedge clk) begin
+        if (reset || halted || mem_fault_event || redirect_valid)
+            EX_muldiv_started <= 1'b0;
+        else if (ex_ready)
+            EX_muldiv_started <= 1'b0;
+        else if (muldiv_op_valid && muldiv_op_ready)
+            EX_muldiv_started <= 1'b1;
     end
 
     // ========================================================
@@ -850,7 +943,7 @@ module cpu_core (
                 MEM_pc          <= EX_pc;
                 MEM_instr       <= EX_instr;
 
-                MEM_result      <= EX_alu_result;
+                MEM_result      <= EX_execution_result;
                 MEM_store_data  <= EX_src2;
 
                 MEM_rd          <= EX_rd;

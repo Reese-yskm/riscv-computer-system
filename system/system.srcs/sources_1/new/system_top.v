@@ -18,25 +18,27 @@
 //
 // 系统结构：
 // CPU 取指接口直接连接 instruction_mem 的取指端口。
-// CPU 数据接口连接 soc_interconnect，再访问七个目标。
+// CPU 数据接口与独立加载器经所有权选择后连接互连，再访问八个目标。
 //
 // 目标编号：
-// 0：程序存储器的数据读端口
+// 0：程序存储器数据端口，普通软件只读，加载器可写
 // 1：数据 RAM
 // 2：字符显存
 // 3：显示控制寄存器
 // 4：键盘
 // 5：GPIO
 // 6：定时器
+// 7：UART 串口
 //
 // 基础地址表：
-// 0x00000000～0x0000FFFF：64 KiB 程序及只读启动镜像。
+// 0x00000000～0x0000FFFF：64 KiB 指令 RAM，运行时只读。
 // 0x00100000～0x0011FFFF：128 KiB 数据 RAM。
 // 0x00200000～0x00201FFF：8 KiB 字符显存。
 // 0x00210000～0x00210FFF：显示控制寄存器。
 // 0x00300000～0x00300FFF：键盘。
 // 0x00400000～0x00400FFF：GPIO。
 // 0x00500000～0x00500FFF：定时器。
+// 0x00600000～0x00600FFF：UART，固定 115200、8O1。
 //
 // 显示：
 // 640×480 像素，70 列×30 行字符，每格 9×16。
@@ -50,9 +52,9 @@
 // 使用可移植文件名，不写死本机绝对路径。
 // 初始化文件必须加入工程并随仓库提供。
 //
-// PROGRAM_INIT_FILE 暂时为空时，程序 ROM 仅填充 NOP。
-// 此时没有终端程序，不能据此进行完整功能演示。
-// 软件编译流程完成后，再设置真实的程序初始化文件。
+// PROGRAM_INIT_FILE 为空时，指令 RAM 仅填充 NOP。
+// 默认镜像由软件生成；也可在 SW14 加载模式下替换指令和数据。
+// 按钮复位不会恢复 .mem 的上电初值，重新配置 FPGA 才重新初始化。
 //
 // 调试：
 // CPU 停止原因、错误地址、提交信息保留为内部连线。
@@ -65,12 +67,18 @@ module system_top #(
 )(
     input  wire        CLK100MHZ, // 板载 100 MHz 时钟
     input  wire        BTNC,      // 中间按钮，高电平按下
+    input  wire        BTNU,      // 上方按钮：按 SW[7:0] 重载加扰密钥
 
     input  wire [15:0] SW,        // 板载拨码开关
     output wire [15:0] LED,       // 板载 LED
 
     input  wire        PS2_CLK,   // 键盘时钟输入
     input  wire        PS2_DATA,  // 键盘数据输入
+
+    // 名称按 USB-UART 桥方向命名：TXD_IN 是 FPGA 的接收输入。
+    input  wire        UART_TXD_IN,  // C4：电脑发送到 FPGA
+    output wire        UART_RXD_OUT, // D4：FPGA 发送到电脑
+    output wire        UART_CTS,     // D3：固定低，告知桥允许发送
 
     output wire [3:0]  VGA_R,     // VGA 红色分量
     output wire [3:0]  VGA_G,     // VGA 绿色分量
@@ -91,6 +99,7 @@ module system_top #(
     localparam integer TARGET_KBD     = 4;
     localparam integer TARGET_GPIO    = 5;
     localparam integer TARGET_TIMER   = 6;
+    localparam integer TARGET_UART    = 7;
 
     // ========================================================
     // 系统时钟与复位
@@ -108,6 +117,42 @@ module system_top #(
         .sys_reset  (sys_reset),
         .clock_locked (clock_locked)
     );
+
+    // ========================================================
+    // 独立加载器与总线所有权
+    // SW14 进入加载模式，CPU 保持复位，不保存执行现场。
+    // 进入/退出脉冲统一清除旧事务，RAM 内容不被复位清空。
+    // q 的完整响应发完后，才交还总线并从 PC=0 重新运行。
+    // ========================================================
+
+    wire loader_active;
+    reg loader_active_d;
+    always @(posedge sys_clk) begin
+        if(sys_reset) loader_active_d<=0;
+        else loader_active_d<=loader_active;
+    end
+    wire loader_transition = loader_active ^ loader_active_d;
+    wire bus_reset = sys_reset || loader_transition;
+    wire cpu_reset = sys_reset || loader_active || loader_transition;
+    wire loader_serial_out, app_serial_out;
+
+    wire loader_req_valid, loader_req_ready, loader_req_write;
+    wire [31:0] loader_req_addr, loader_req_wdata;
+    wire [3:0] loader_req_wstrb;
+    wire loader_rsp_valid, loader_rsp_ready, loader_rsp_error;
+    wire [31:0] loader_rsp_rdata;
+
+    uart_loader u_uart_loader (
+        .clk(sys_clk),.reset(sys_reset),.select_switch(SW[14]),
+        .serial_in(UART_TXD_IN),.serial_out(loader_serial_out),
+        .active(loader_active),
+        .req_valid(loader_req_valid),.req_ready(loader_req_ready),
+        .req_addr(loader_req_addr),.req_write(loader_req_write),
+        .req_wdata(loader_req_wdata),.req_wstrb(loader_req_wstrb),
+        .rsp_valid(loader_rsp_valid),.rsp_ready(loader_rsp_ready),
+        .rsp_rdata(loader_rsp_rdata),.rsp_error(loader_rsp_error)
+    );
+    assign UART_RXD_OUT = loader_active ? loader_serial_out : app_serial_out;
 
     // ========================================================
     // CPU 取指总线
@@ -154,7 +199,7 @@ module system_top #(
 
     cpu_core u_cpu_core (
         .clk            (sys_clk),
-        .reset          (sys_reset),
+        .reset          (cpu_reset),
 
         .if_req_valid   (if_req_valid),
         .if_req_ready   (if_req_ready),
@@ -188,7 +233,7 @@ module system_top #(
     );
 
     // ========================================================
-    // 七组目标接口的拼接总线
+    // 八组目标接口的拼接总线
     //
     // 第 i 个目标：
     // valid、ready、write、error 使用 [i]。
@@ -196,35 +241,56 @@ module system_top #(
     // 字节写使能使用 [i*4 +: 4]。
     // ========================================================
 
-    wire [6:0]   dev_req_valid;
-    wire [6:0]   dev_req_ready;
-    wire [223:0] dev_req_addr;
-    wire [6:0]   dev_req_write;
-    wire [223:0] dev_req_wdata;
-    wire [27:0]  dev_req_wstrb;
+    wire [7:0]   dev_req_valid;
+    wire [7:0]   dev_req_ready;
+    wire [255:0] dev_req_addr;
+    wire [7:0]   dev_req_write;
+    wire [255:0] dev_req_wdata;
+    wire [31:0]  dev_req_wstrb;
 
-    wire [6:0]   dev_rsp_valid;
-    wire [6:0]   dev_rsp_ready;
-    wire [223:0] dev_rsp_rdata;
-    wire [6:0]   dev_rsp_error;
+    wire [7:0]   dev_rsp_valid;
+    wire [7:0]   dev_rsp_ready;
+    wire [255:0] dev_rsp_rdata;
+    wire [7:0]   dev_rsp_error;
+
+    wire bus_req_valid, bus_req_ready, bus_req_write;
+    wire [31:0] bus_req_addr, bus_req_wdata;
+    wire [3:0] bus_req_wstrb;
+    wire bus_rsp_valid, bus_rsp_ready, bus_rsp_error;
+    wire [31:0] bus_rsp_rdata;
+    assign bus_req_valid=loader_active ? loader_req_valid : cpu_req_valid;
+    assign bus_req_addr=loader_active ? loader_req_addr : cpu_req_addr;
+    assign bus_req_write=loader_active ? loader_req_write : cpu_req_write;
+    assign bus_req_wdata=loader_active ? loader_req_wdata : cpu_req_wdata;
+    assign bus_req_wstrb=loader_active ? loader_req_wstrb : cpu_req_wstrb;
+    assign bus_rsp_ready=loader_active ? loader_rsp_ready : cpu_rsp_ready;
+    assign cpu_req_ready=!loader_active && bus_req_ready;
+    assign cpu_rsp_valid=!loader_active && bus_rsp_valid;
+    assign cpu_rsp_rdata=bus_rsp_rdata;
+    assign cpu_rsp_error=bus_rsp_error;
+    assign loader_req_ready=loader_active && bus_req_ready;
+    assign loader_rsp_valid=loader_active && bus_rsp_valid;
+    assign loader_rsp_rdata=bus_rsp_rdata;
+    assign loader_rsp_error=bus_rsp_error;
 
     soc_interconnect #(
-        .SLAVE_ENABLE (7'b1111111)
+        .SLAVE_ENABLE (8'b11111111)
     ) u_soc_interconnect (
         .clk           (sys_clk),
-        .reset         (sys_reset),
+        .reset         (bus_reset),
+        .loader_write_enable(loader_active),
 
-        .cpu_req_valid (cpu_req_valid),
-        .cpu_req_ready (cpu_req_ready),
-        .cpu_req_addr  (cpu_req_addr),
-        .cpu_req_write (cpu_req_write),
-        .cpu_req_wdata (cpu_req_wdata),
-        .cpu_req_wstrb (cpu_req_wstrb),
+        .cpu_req_valid (bus_req_valid),
+        .cpu_req_ready (bus_req_ready),
+        .cpu_req_addr  (bus_req_addr),
+        .cpu_req_write (bus_req_write),
+        .cpu_req_wdata (bus_req_wdata),
+        .cpu_req_wstrb (bus_req_wstrb),
 
-        .cpu_rsp_valid (cpu_rsp_valid),
-        .cpu_rsp_ready (cpu_rsp_ready),
-        .cpu_rsp_rdata (cpu_rsp_rdata),
-        .cpu_rsp_error (cpu_rsp_error),
+        .cpu_rsp_valid (bus_rsp_valid),
+        .cpu_rsp_ready (bus_rsp_ready),
+        .cpu_rsp_rdata (bus_rsp_rdata),
+        .cpu_rsp_error (bus_rsp_error),
 
         .dev_req_valid (dev_req_valid),
         .dev_req_ready (dev_req_ready),
@@ -249,7 +315,8 @@ module system_top #(
         .INIT_FILE (PROGRAM_INIT_FILE)
     ) u_instruction_mem (
         .clk   (sys_clk),
-        .reset (sys_reset),
+        .reset (bus_reset),
+        .loader_write_enable(loader_active),
 
         .if_req_valid (if_req_valid),
         .if_req_ready (if_req_ready),
@@ -279,7 +346,7 @@ module system_top #(
 
     data_mem u_data_mem (
         .clk   (sys_clk),
-        .reset (sys_reset),
+        .reset (bus_reset),
 
         .req_valid (dev_req_valid[TARGET_DMEM]),
         .req_ready (dev_req_ready[TARGET_DMEM]),
@@ -322,7 +389,7 @@ module system_top #(
 
     text_vram u_text_vram (
         .clk   (sys_clk),
-        .reset (sys_reset),
+        .reset (bus_reset),
 
         .req_valid (dev_req_valid[TARGET_VRAM]),
         .req_ready (dev_req_ready[TARGET_VRAM]),
@@ -346,7 +413,7 @@ module system_top #(
 
     display_regs u_display_regs (
         .clk   (sys_clk),
-        .reset (sys_reset),
+        .reset (bus_reset),
 
         .req_valid (dev_req_valid[TARGET_DISPLAY]),
         .req_ready (dev_req_ready[TARGET_DISPLAY]),
@@ -387,7 +454,7 @@ module system_top #(
         .CLOCK_HZ (`SOC_PIXEL_CLK_HZ)
     ) u_text_renderer (
         .clk   (sys_clk),
-        .reset (sys_reset),
+        .reset (bus_reset),
 
         .h_addr (h_addr),
         .v_addr (v_addr),
@@ -413,7 +480,7 @@ module system_top #(
 
     vga_ctrl u_vga_ctrl (
         .clk        (sys_clk),
-        .reset      (sys_reset),
+        .reset      (bus_reset),
         .pixel_data (pixel_data),
 
         .h_addr (h_addr),
@@ -435,7 +502,7 @@ module system_top #(
 
     keyboard_device u_keyboard_device (
         .clk   (sys_clk),
-        .reset (sys_reset),
+        .reset (bus_reset),
 
         .ps2_clk  (PS2_CLK),
         .ps2_data (PS2_DATA),
@@ -459,7 +526,7 @@ module system_top #(
 
     gpio_device u_gpio_device (
         .clk   (sys_clk),
-        .reset (sys_reset),
+        .reset (bus_reset),
 
         .switches (SW),
         .leds     (LED),
@@ -485,7 +552,7 @@ module system_top #(
         .CLOCK_HZ (`SOC_SYS_CLK_HZ)
     ) u_timer_device (
         .clk   (sys_clk),
-        .reset (sys_reset),
+        .reset (bus_reset),
 
         .req_valid (dev_req_valid[TARGET_TIMER]),
         .req_ready (dev_req_ready[TARGET_TIMER]),
@@ -498,6 +565,38 @@ module system_top #(
         .rsp_ready (dev_rsp_ready[TARGET_TIMER]),
         .rsp_rdata (dev_rsp_rdata[TARGET_TIMER*32 +: 32]),
         .rsp_error (dev_rsp_error[TARGET_TIMER])
+    );
+
+    // ========================================================
+    // 7 号目标：UART
+    // 维持同一个 25 MHz 时钟域；RX 异步输入在接收器内部同步。
+    // 提供收发和加扰寄存器，独立加载器在上方仲裁；不支持现场调试。
+    // 本轮不实现动态 RTS/CTS 流控，电脑端应关闭硬件流控。
+    // ========================================================
+
+    assign UART_CTS = 1'b0;
+
+    uart_device #(
+        .CLOCK_HZ (`SOC_SYS_CLK_HZ),
+        .BAUD (`SOC_UART_BAUD)
+    ) u_uart_device (
+        .clk (sys_clk),
+        .reset (cpu_reset),
+        .uart_rx (loader_active ? 1'b1 : UART_TXD_IN),
+        .uart_tx (app_serial_out),
+        .key_switches(SW[7:0]),
+        .key_button(BTNU),
+
+        .req_valid (dev_req_valid[TARGET_UART]),
+        .req_ready (dev_req_ready[TARGET_UART]),
+        .req_addr (dev_req_addr[TARGET_UART*32 +: 32]),
+        .req_write (dev_req_write[TARGET_UART]),
+        .req_wdata (dev_req_wdata[TARGET_UART*32 +: 32]),
+        .req_wstrb (dev_req_wstrb[TARGET_UART*4 +: 4]),
+        .rsp_valid (dev_rsp_valid[TARGET_UART]),
+        .rsp_ready (dev_rsp_ready[TARGET_UART]),
+        .rsp_rdata (dev_rsp_rdata[TARGET_UART*32 +: 32]),
+        .rsp_error (dev_rsp_error[TARGET_UART])
     );
 
 endmodule

@@ -19,6 +19,7 @@
 // 程序存储器
 // 保存程序指令及启动时需要复制的只读初始化镜像。
 // CPU 取指接口、数据读取接口均可访问，普通软件不可写入。
+// 仅 CPU 保持复位的独立 UART 加载模式允许写入程序区。
 // ============================================================
 
 `define SOC_IMEM_BASE        32'h0000_0000 // 程序存储器起始地址
@@ -119,12 +120,31 @@
 `define SOC_TIMER_BYTES     32'h0000_1000 // 定时器区域大小：4 KiB
 
 // ============================================================
-// 后续扩展地址区域
-// 基础版尚未实现，访问时返回错误响应。
+// UART 外设
+// 已实现双向收发、FIFO、错误状态，固定 115200、8O1。
+// CPU 使用轮询访问，不提供中断或硬件流控。
 // ============================================================
 
-`define SOC_UART_BASE       32'h0060_0000 // 预留 UART 区域
+`define SOC_UART_BASE       32'h0060_0000 // UART 外设区域
 `define SOC_UART_BYTES      32'h0000_1000 // UART 区域大小：4 KiB
+
+`define SOC_UART_BAUD       115200        // 固定波特率
+`define UART_TXDATA_OFFSET  32'h0000_0000 // 只写，低 8 位入队
+`define UART_RXDATA_OFFSET  32'h0000_0004 // 只读并弹出，低 8 位有效
+`define UART_STATUS_OFFSET  32'h0000_0008 // FIFO 与发送器状态
+`define UART_ERRORS_OFFSET  32'h0000_000C // 错误标志，写 1 清除
+`define UART_LEVELS_OFFSET  32'h0000_0010 // RX[6:0]、TX[14:8] 数量
+`define UART_BAUD_OFFSET    32'h0000_0014 // 只读，返回波特率
+`define UART_CRYPT_STATE_OFFSET 32'h0000_0020 // 读状态；写 1 从开关重载密钥
+`define UART_CRYPT_DATA_OFFSET  32'h0000_0024 // 写字符并步进；读上次结果
+`define UART_CRYPT_KEY_OFFSET   32'h0000_0028 // 只读，SW[7:0] 同步值
+`define UART_CRYPT_COUNT_OFFSET 32'h0000_002C // 只读，处理字符数
+
+
+// ============================================================
+// 后续扩展地址区域
+// Flash、DDR 尚未实现，访问时返回错误响应。
+// ============================================================
 
 `define SOC_FLASH_BASE      32'h3000_0000 // 预留 Flash 窗口
 `define SOC_FLASH_BYTES     32'h0100_0000 // Flash 窗口大小：16 MiB

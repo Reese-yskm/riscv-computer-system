@@ -1,4 +1,4 @@
-RISCV_PREFIX ?= riscv64-linux-gnu-
+RISCV_PREFIX ?= riscv64-unknown-elf-
 CC      := $(RISCV_PREFIX)gcc
 OBJDUMP := $(RISCV_PREFIX)objdump
 READELF := $(RISCV_PREFIX)readelf
@@ -6,9 +6,9 @@ PYTHON  ?= python3
 
 OUT := build
 ELF := $(OUT)/main.elf
-OBJS := main.o sys.o key.o startup.o
+OBJS := main.o sys.o key.o uart.o startup.o
 
-ARCH := -march=rv32i -mabi=ilp32 -mcmodel=medany -mstrict-align \
+ARCH := -march=rv32im -mabi=ilp32 -mcmodel=medany -mstrict-align \
         -mno-relax -msmall-data-limit=0
 CFLAGS := $(ARCH) -O1 -g -Wall -Wextra -Wshadow -Wconversion \
           -ffreestanding -fno-builtin -fno-common -fno-pic -fno-pie \
@@ -34,6 +34,8 @@ main.o: main.c sys.h
 sys.o: sys.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
 key.o: key.c sys.h
+	$(CC) $(CFLAGS) -c $< -o $@
+uart.o: uart.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
 startup.o: startup.S
 	$(CC) $(ARCH) -fno-pic -fno-pie -g -c $< -o $@

@@ -1,5 +1,5 @@
 // ============================================================
-// RV32I 指令译码模块
+// RV32IM 指令译码模块
 //
 // 基于原实验 control 模块的控制编码进行整理。
 // 纯组合逻辑，不保存流水线状态。
@@ -12,11 +12,12 @@
 // BEQ、BNE、BLT、BGE、BLTU、BGEU。
 // LB、LH、LW、LBU、LHU。
 // SB、SH、SW。
+// MUL、MULH、MULHSU、MULHU、DIV、DIVU、REM、REMU。
 // FENCE。
 // ECALL、EBREAK 的识别。
 //
 // 当前不支持：
-// M 扩展、CSR、压缩指令、FENCE.I 等。
+// CSR、压缩指令、FENCE.I 等。
 // 未支持或编码非法的指令通过 illegal 标志交给 cpu_core。
 // 不允许将未支持指令静默当作正常运算执行。
 //
@@ -54,7 +55,10 @@ module cpu_decode (
 
     output reg       illegal,    // 指令未支持或编码非法
     output reg       is_fence,   // FENCE 内存屏障标志
-    output reg [1:0] system_op   // 00：无；01：ECALL；10：EBREAK
+    output reg [1:0] system_op,  // 00：无；01：ECALL；10：EBREAK
+
+    output reg       is_muldiv,  // RV32M：使用独立乘除法单元
+    output reg [2:0] muldiv_op   // 原始 funct3，000～111 对应八种运算
 );
 
     // ========================================================
@@ -111,6 +115,8 @@ module cpu_decode (
         illegal  = 1'b1;
         is_fence = 1'b0;
         system_op = 2'b00;
+        is_muldiv = 1'b0;
+        muldiv_op = 3'b000;
 
         case (opcode)
             // =================================================
@@ -221,61 +227,70 @@ module cpu_decode (
                 use_rs1 = 1'b1;
                 use_rs2 = 1'b1;
 
-                case ({funct7, funct3})
-                    10'b0000000_000: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b0000; // ADD
-                    end
+                // M 扩展独立于普通 ALU 编码。
+                // 八种 funct3 都有效，结果由 cpu_core 选择。
+                if (funct7 == 7'b0000001) begin
+                    illegal   = 1'b0;
+                    is_muldiv = 1'b1;
+                    muldiv_op = funct3;
+                end
+                else begin
+                    case ({funct7, funct3})
+                        10'b0000000_000: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b0000; // ADD
+                        end
 
-                    10'b0100000_000: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b1000; // SUB
-                    end
+                        10'b0100000_000: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b1000; // SUB
+                        end
 
-                    10'b0000000_001: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b0001; // SLL
-                    end
+                        10'b0000000_001: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b0001; // SLL
+                        end
 
-                    10'b0000000_010: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b0010; // SLT
-                    end
+                        10'b0000000_010: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b0010; // SLT
+                        end
 
-                    10'b0000000_011: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b1010; // SLTU
-                    end
+                        10'b0000000_011: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b1010; // SLTU
+                        end
 
-                    10'b0000000_100: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b0100; // XOR
-                    end
+                        10'b0000000_100: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b0100; // XOR
+                        end
 
-                    10'b0000000_101: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b0101; // SRL
-                    end
+                        10'b0000000_101: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b0101; // SRL
+                        end
 
-                    10'b0100000_101: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b1101; // SRA
-                    end
+                        10'b0100000_101: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b1101; // SRA
+                        end
 
-                    10'b0000000_110: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b0110; // OR
-                    end
+                        10'b0000000_110: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b0110; // OR
+                        end
 
-                    10'b0000000_111: begin
-                        illegal = 1'b0;
-                        ALUctr  = 4'b0111; // AND
-                    end
+                        10'b0000000_111: begin
+                            illegal = 1'b0;
+                            ALUctr  = 4'b0111; // AND
+                        end
 
-                    default: begin
-                        // 包括尚未实现的 M 扩展。
-                    end
-                endcase
+                        default: begin
+                            // 其他未支持的寄存器运算编码。
+                        end
+                    endcase
+                end
             end
 
             // =================================================
@@ -465,6 +480,8 @@ module cpu_decode (
             use_rs2   = 1'b0;
             is_fence  = 1'b0;
             system_op = 2'b00;
+            is_muldiv = 1'b0;
+            muldiv_op = 3'b000;
         end
     end
 

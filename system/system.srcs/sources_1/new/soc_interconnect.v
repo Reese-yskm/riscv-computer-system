@@ -1,12 +1,13 @@
 `include "soc_defs.vh"
 
 module soc_interconnect #(
-    // bit0～bit6 分别对应下方定义的七个目标。
+    // bit0～bit7 分别对应下方定义的八个目标。
     // 未接入的目标应设置为 0，访问时返回错误，不等待响应。
-    parameter [6:0] SLAVE_ENABLE = 7'b1111111
+    parameter [7:0] SLAVE_ENABLE = 8'b11111111
 )(
     input  wire         clk,
     input  wire         reset,
+    input  wire         loader_write_enable, // 仅顶层加载器占有总线时有效
 
     // ========================================================
     // CPU 数据访问接口
@@ -25,7 +26,7 @@ module soc_interconnect #(
     output reg          cpu_rsp_error, // 本次访问发生错误
 
     // ========================================================
-    // 七个目标的请求接口
+    // 八个目标的请求接口
     // 第 i 个目标：
     //   dev_req_valid[i]
     //   dev_req_ready[i]
@@ -35,15 +36,15 @@ module soc_interconnect #(
     //   dev_req_wstrb[i*4  +: 4]
     // ========================================================
 
-    output reg  [6:0]   dev_req_valid,
-    input  wire [6:0]   dev_req_ready,
-    output wire [223:0] dev_req_addr,
-    output wire [6:0]   dev_req_write,
-    output wire [223:0] dev_req_wdata,
-    output wire [27:0]  dev_req_wstrb,
+    output reg  [7:0]   dev_req_valid,
+    input  wire [7:0]   dev_req_ready,
+    output wire [255:0] dev_req_addr,
+    output wire [7:0]   dev_req_write,
+    output wire [255:0] dev_req_wdata,
+    output wire [31:0]  dev_req_wstrb,
 
     // ========================================================
-    // 七个目标的响应接口
+    // 八个目标的响应接口
     // 第 i 个目标：
     //   dev_rsp_valid[i]
     //   dev_rsp_ready[i]
@@ -51,10 +52,10 @@ module soc_interconnect #(
     //   dev_rsp_error[i]
     // ========================================================
 
-    input  wire [6:0]   dev_rsp_valid,
-    output reg  [6:0]   dev_rsp_ready,
-    input  wire [223:0] dev_rsp_rdata,
-    input  wire [6:0]   dev_rsp_error
+    input  wire [7:0]   dev_rsp_valid,
+    output reg  [7:0]   dev_rsp_ready,
+    input  wire [255:0] dev_rsp_rdata,
+    input  wire [7:0]   dev_rsp_error
 );
 
     // ========================================================
@@ -68,6 +69,7 @@ module soc_interconnect #(
     localparam [2:0] TARGET_KBD     = 3'd4; // 键盘外设
     localparam [2:0] TARGET_GPIO    = 3'd5; // GPIO 外设
     localparam [2:0] TARGET_TIMER   = 3'd6; // 定时器外设
+    localparam [2:0] TARGET_UART    = 3'd7; // 串口外设
 
     // ========================================================
     // 状态定义
@@ -135,6 +137,10 @@ module soc_interconnect #(
                  (cpu_req_addr < (`SOC_TIMER_BASE + `SOC_TIMER_BYTES))) begin
             decoded_target = TARGET_TIMER;
         end
+        else if ((cpu_req_addr >= `SOC_UART_BASE) &&
+                 (cpu_req_addr < (`SOC_UART_BASE + `SOC_UART_BYTES))) begin
+            decoded_target = TARGET_UART;
+        end
         else begin
             address_hit = 1'b0;
         end
@@ -143,13 +149,14 @@ module soc_interconnect #(
     // 请求地址必须已经由 CPU 对齐到 4 字节边界。
     // 字节、半字存取通过字节通道和 CPU 内部的选择逻辑完成。
     //
-    // 程序存储器只允许普通软件读取。
-    // UART、Flash、DDR 等预留区域目前没有命中目标，返回错误。
+    // 普通软件不能写程序区；独立加载器占有总线时才解除保护。
+    // Flash、DDR 等预留区域目前没有命中目标，返回错误。
     assign request_error =
         !address_hit ||
         !SLAVE_ENABLE[decoded_target] ||
         (cpu_req_addr[1:0] != 2'b00) ||
-        (cpu_req_write && (decoded_target == TARGET_IMEM));
+        (cpu_req_write && (decoded_target == TARGET_IMEM) &&
+         !loader_write_enable);
 
     // ========================================================
     // 请求端口输出
@@ -159,18 +166,18 @@ module soc_interconnect #(
 
     assign cpu_req_ready = !reset && (state == IDLE);
 
-    assign dev_req_addr  = {7{req_addr_reg}};
-    assign dev_req_write = {7{req_write_reg}};
-    assign dev_req_wdata = {7{req_wdata_reg}};
-    assign dev_req_wstrb = {7{req_wstrb_reg}};
+    assign dev_req_addr  = {8{req_addr_reg}};
+    assign dev_req_write = {8{req_write_reg}};
+    assign dev_req_wdata = {8{req_wdata_reg}};
+    assign dev_req_wstrb = {8{req_wstrb_reg}};
 
     // ========================================================
     // 请求转发和响应选择
     // ========================================================
 
     always @(*) begin
-        dev_req_valid = 7'b0000000;
-        dev_rsp_ready = 7'b0000000;
+        dev_req_valid = 8'b00000000;
+        dev_rsp_ready = 8'b00000000;
 
         cpu_rsp_valid = 1'b0;
         cpu_rsp_rdata = 32'd0;

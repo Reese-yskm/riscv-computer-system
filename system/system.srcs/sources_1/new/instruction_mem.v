@@ -2,11 +2,12 @@
 
 module instruction_mem #(
     // 程序初始化文件路径。
-    // 暂时为空；后续接入软件生成的 32 位十六进制文件。
+    // 默认加载软件生成的 32 位十六进制文件，空字符串时填充 NOP。
     parameter INIT_FILE = "instruction.mem"
 )(
     input  wire        clk,
     input  wire        reset,
+    input  wire        loader_write_enable, // 仅 CPU 保持复位的加载模式允许写入
 
     // ========================================================
     // CPU 取指端口
@@ -24,15 +25,15 @@ module instruction_mem #(
     // ========================================================
     // 数据访问端口
     // 连接 soc_interconnect 的 0 号目标。
-    // 保留统一请求接口，但只允许读取。
+    // 普通软件只读；独立加载器使用此端口写入和读回校验。
     // ========================================================
 
     input  wire        data_req_valid, // 数据访问请求有效
     output wire        data_req_ready, // 可以接收数据访问请求
     input  wire [31:0] data_req_addr,  // 完整系统字节地址
-    input  wire        data_req_write, // 写请求会返回错误
-    input  wire [31:0] data_req_wdata, // 只读端口，不使用此输入
-    input  wire [3:0]  data_req_wstrb, // 只读端口，不使用此输入
+    input  wire        data_req_write, // 普通软件写请求返回错误
+    input  wire [31:0] data_req_wdata, // 加载器写入数据
+    input  wire [3:0]  data_req_wstrb, // 加载器要求完整字写入
 
     output reg         data_rsp_valid, // 数据访问响应有效
     input  wire        data_rsp_ready, // 互连可以接收响应
@@ -121,6 +122,7 @@ module instruction_mem #(
     // ========================================================
 
     reg [31:0] if_read_data;           // 取指端口读出的内容
+    reg data_response_write;
     reg [31:0] data_read_data;         // 数据端口读出的内容
 
     always @(posedge clk) begin
@@ -129,19 +131,23 @@ module instruction_mem #(
     end
 
     always @(posedge clk) begin
-        if (data_accept)
+        if (data_accept) begin
             data_read_data <= ram[data_word_index];
+            if(data_address_ok && data_req_write && loader_write_enable &&
+               data_req_wstrb==4'b1111)
+                ram[data_word_index] <= data_req_wdata;
+        end
     end
 
     // 非法地址仍可能触发一次内部读取，但结果不会对外有效。
-    // 该模块没有运行时写端口，因此不会修改任何存储内容。
+    // 写入必须同时通过地址、加载模式及完整写使能检查。
     assign if_rsp_rdata =
         (if_rsp_valid && !if_rsp_error)
         ? if_read_data
         : 32'd0;
 
     assign data_rsp_rdata =
-        (data_rsp_valid && !data_rsp_error)
+        (data_rsp_valid && !data_rsp_error && !data_response_write)
         ? data_read_data
         : 32'd0;
 
@@ -169,20 +175,24 @@ module instruction_mem #(
 
     // ========================================================
     // 数据访问响应状态
-    // 写请求只产生错误响应，不执行写入。
+    // 普通软件写入被拒绝；加载器全字写入产生正常完成响应。
     // ========================================================
 
     always @(posedge clk) begin
         if (reset) begin
             data_rsp_valid <= 1'b0;
             data_rsp_error <= 1'b0;
+            data_response_write <= 1'b0;
         end
         else begin
             if (data_accept) begin
                 data_rsp_valid <= 1'b1;
+                data_response_write <= data_req_write;
 
                 data_rsp_error <=
-                    !data_address_ok || data_req_write;
+                    !data_address_ok ||
+                    (data_req_write && (!loader_write_enable ||
+                                        data_req_wstrb!=4'b1111));
             end
             else if (data_rsp_valid && data_rsp_ready) begin
                 data_rsp_valid <= 1'b0;

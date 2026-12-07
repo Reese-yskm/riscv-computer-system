@@ -11,6 +11,7 @@
 //   实际上板仍需要软件生成的程序初始化文件。
 //
 // CPU 执行的测试包括：
+// UART 发送与接收通过板级串行回环验证，覆盖八个总线目标。
 //   1. 读取开关，写入 LED。
 //   2. RAM 的 SW/SB/SH、LW/LB/LBU/LH。
 //   3. 从程序 ROM 的数据端口读取常量。
@@ -36,6 +37,8 @@
 //   0x0010002C：消费键盘字节后的状态
 //   0x00100030：求和结果
 //   0x00100034：完成标记 0x600DCAFE
+//   0x00100038：UART 回环字节 0x5A
+//   0x0010003C：UART 配置波特率 115200
 //
 // 本测试检查整机连接和程序执行路径。
 // 完整 VGA 像素、键盘错误帧等细节由前面的专项测试覆盖。
@@ -52,6 +55,8 @@ module tb_system;
     reg PS2_CLK  = 1'b1;
     reg PS2_DATA = 1'b1;
 
+    wire UART_RXD_OUT;
+    wire UART_CTS;
     wire [15:0] LED;
     wire [3:0] VGA_R;
     wire [3:0] VGA_G;
@@ -65,12 +70,16 @@ module tb_system;
     ) dut (
         .CLK100MHZ(CLK100MHZ),
         .BTNC(BTNC),
+        .BTNU(1'b0),
 
         .SW(SW),
         .LED(LED),
 
         .PS2_CLK(PS2_CLK),
         .PS2_DATA(PS2_DATA),
+        .UART_TXD_IN(UART_RXD_OUT), // 测试平台的串行回环连接
+        .UART_RXD_OUT(UART_RXD_OUT),
+        .UART_CTS(UART_CTS),
 
         .VGA_R(VGA_R),
         .VGA_G(VGA_G),
@@ -95,7 +104,7 @@ module tb_system;
     integer timeout_cycles = 0;
     integer font_file;
 
-    reg [6:0] targets_seen = 7'b0;
+    reg [7:0] targets_seen = 8'b0;
     reg [31:0] first_timer;
     reg [31:0] second_timer;
 
@@ -290,7 +299,7 @@ module tb_system;
             requests    <= 0;
             responses   <= 0;
             bus_errors  <= 0;
-            targets_seen <= 7'b0;
+            targets_seen <= 8'b0;
         end
         else begin
             if (dut.cpu_commit_valid)
@@ -339,6 +348,21 @@ module tb_system;
         load_constant(4, 32'h00210000);
         load_constant(5, 32'h00300000);
         load_constant(6, 32'h00500000);
+
+        // UART：CPU 写发送 FIFO，经真实串行 TX/RX 回环后再读取。
+        // RXDATA 是读取并弹出，需先轮询 STATUS bit0。
+        load_constant(14, 32'h00600000);
+        addi(8, 0, 8'h5A);
+        store_mem(8, 14, 0, 2);
+        loop_pc = program_words * 4;
+        load_mem(10, 14, 8, 2);
+        emit(enc_i(1, 10, 7, 10, 7'b0010011)); // ANDI x10,x10,1
+        branch_pc = program_words * 4;
+        emit(enc_b(loop_pc - branch_pc, 0, 10, 0));
+        load_mem(10, 14, 4, 2);
+        store_mem(10, 1, 56, 2);
+        load_mem(10, 14, 20, 2);
+        store_mem(10, 1, 60, 2);
 
         // GPIO：开关 -> RAM，同时开关 -> LED。
         load_mem (7, 2, 0, 2);
@@ -620,9 +644,15 @@ module tb_system;
             "CPU must write completion marker before EBREAK"
         );
 
+        check(dut.u_data_mem.ram[14] === 32'h0000005A,
+              "CPU UART transmit/receive loopback");
+        check(dut.u_data_mem.ram[15] === 32'd115200,
+              "CPU UART baud register");
+        check(UART_CTS === 1'b0, "USB-UART bridge enabled");
+
         check(
-            targets_seen === 7'b1111111,
-            "CPU must access all seven interconnect targets"
+            targets_seen === 8'b11111111,
+            "CPU must access all eight interconnect targets"
         );
 
         check(
@@ -641,7 +671,7 @@ module tb_system;
             "Data requests: %0d Responses: %0d",
             requests, responses
         );
-        $display("Targets seen: %07b", targets_seen);
+        $display("Targets seen: %08b", targets_seen);
         $display(
             "Timer: %0d -> %0d us",
             first_timer, second_timer
