@@ -132,6 +132,7 @@
 `define SOC_UART_BYTES      32'h0000_1000 // UART 区域大小：4 KiB
 
 `define SOC_UART_BAUD       115200        // 固定波特率
+`define SOC_UART_LOAD_BAUD 921600 // 下载模式专用，普通终端仍为 115200
 `define UART_TXDATA_OFFSET  32'h0000_0000 // 只写，低 8 位入队
 `define UART_RXDATA_OFFSET  32'h0000_0004 // 只读并弹出，低 8 位有效
 `define UART_STATUS_OFFSET  32'h0000_0008 // FIFO 与发送器状态
@@ -154,5 +155,14 @@
 
 `define SOC_DDR_BASE        32'h8000_0000 // 预留 DDR2 窗口
 `define SOC_DDR_BYTES       32'h0800_0000 // DDR2 窗口大小：128 MiB
+
+// ============================================================
+// 像素图形：独立于字符/属性显存，640×480、16 色可编程调色板。
+// CPU 每字节访问一个像素，只有低四位有效；物理存储约 150 KiB。
+`define SOC_GPU_BASE       32'h0070_0000
+`define SOC_GPU_BYTES      32'h0000_1000
+`define SOC_GPU_FB_BASE    32'h0080_0000
+`define SOC_GPU_FB_BYTES   32'h0004_B000
+// ============================================================
 
 `endif

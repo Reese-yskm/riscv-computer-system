@@ -64,10 +64,12 @@ module tb_system;
     wire VGA_HS;
     wire VGA_VS;
 
+    wire audio_pwm, audio_sd;
     system_top #(
         .PROGRAM_INIT_FILE(""),
         .FONT_INIT_FILE("ascii_font.mem")
     ) dut (
+        .AUD_PWM(audio_pwm), .AUD_SD(audio_sd),
         .CLK100MHZ(CLK100MHZ),
         .BTNC(BTNC),
         .BTNU(1'b0),

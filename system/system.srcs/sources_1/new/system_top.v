@@ -19,7 +19,7 @@
 //
 // 系统结构：
 // CPU 取指接口直接连接 instruction_mem 的取指端口。
-// CPU 数据接口与独立加载器经所有权选择后连接互连，再访问八个目标。
+// CPU 数据接口与独立加载器经所有权选择后连接互连，再访问九个目标。
 //
 // 目标编号：
 // 0：程序存储器数据端口，普通软件只读，加载器可写
@@ -30,6 +30,7 @@
 // 5：GPIO
 // 6：定时器
 // 7：UART 串口
+// 8：像素图形控制与显存
 //
 // 基础地址表：
 // 0x00000000～0x0000FFFF：64 KiB 指令 RAM，运行时只读。
@@ -38,9 +39,11 @@
 // 0x00202000～0x00203FFF：8 KiB 独立颜色属性。
 // 0x00210000～0x00210FFF：显示控制寄存器。
 // 0x00300000～0x00300FFF：键盘。
-// 0x00400000～0x00400FFF：GPIO。
+// 0x00400000～0x00400FFF：GPIO，+8 为未知命令提示音控制。
 // 0x00500000～0x00500FFF：定时器。
-// 0x00600000～0x00600FFF：UART，固定 115200、8O1。
+// 0x00600000～0x00600FFF：UART，终端 115200、8O1；独立下载为 921600。
+//
+// 0x00700000～0x00700FFF：图形控制，0x00800000～0x0084AFFF：像素窗口。
 //
 // 显示：
 // 640×480 像素，70 列×30 行字符，每格 9×16。
@@ -86,7 +89,9 @@ module system_top #(
     output wire [3:0]  VGA_G,     // VGA 绿色分量
     output wire [3:0]  VGA_B,     // VGA 蓝色分量
     output wire        VGA_HS,    // VGA 行同步，低有效
-    output wire        VGA_VS     // VGA 场同步，低有效
+    output wire        VGA_VS,    // VGA 场同步，低有效
+    output wire        AUD_PWM,   // A11：开漏音频输出
+    output wire        AUD_SD     // D12：音频输出使能
 );
 
     // ========================================================
@@ -102,6 +107,7 @@ module system_top #(
     localparam integer TARGET_GPIO    = 5;
     localparam integer TARGET_TIMER   = 6;
     localparam integer TARGET_UART    = 7;
+    localparam integer TARGET_GPU     = 8;
 
     // ========================================================
     // 系统时钟与复位
@@ -243,17 +249,17 @@ module system_top #(
     // 字节写使能使用 [i*4 +: 4]。
     // ========================================================
 
-    wire [7:0]   dev_req_valid;
-    wire [7:0]   dev_req_ready;
-    wire [255:0] dev_req_addr;
-    wire [7:0]   dev_req_write;
-    wire [255:0] dev_req_wdata;
-    wire [31:0]  dev_req_wstrb;
+    wire [8:0]   dev_req_valid;
+    wire [8:0]   dev_req_ready;
+    wire [287:0] dev_req_addr;
+    wire [8:0]   dev_req_write;
+    wire [287:0] dev_req_wdata;
+    wire [35:0]  dev_req_wstrb;
 
-    wire [7:0]   dev_rsp_valid;
-    wire [7:0]   dev_rsp_ready;
-    wire [255:0] dev_rsp_rdata;
-    wire [7:0]   dev_rsp_error;
+    wire [8:0]   dev_rsp_valid;
+    wire [8:0]   dev_rsp_ready;
+    wire [287:0] dev_rsp_rdata;
+    wire [8:0]   dev_rsp_error;
 
     wire bus_req_valid, bus_req_ready, bus_req_write;
     wire [31:0] bus_req_addr, bus_req_wdata;
@@ -276,7 +282,7 @@ module system_top #(
     assign loader_rsp_error=bus_rsp_error;
 
     soc_interconnect #(
-        .SLAVE_ENABLE (8'b11111111)
+        .SLAVE_ENABLE (9'b111111111)
     ) u_soc_interconnect (
         .clk           (sys_clk),
         .reset         (bus_reset),
@@ -382,6 +388,8 @@ module system_top #(
 
     wire [9:0]  h_addr;           // 未延迟的像素横坐标
     wire [9:0]  v_addr;           // 未延迟的像素纵坐标
+    wire [11:0] text_pixel_data, graphics_pixel_data;
+    wire graphics_enable;
     wire [11:0] pixel_data;       // renderer 输出的像素颜色
     wire        video_active;     // 对齐后的显示有效标志
 
@@ -476,12 +484,25 @@ module system_top #(
         .font_addr (font_addr),
         .font_data (font_data),
 
-        .vga_data (pixel_data)
+        .vga_data (text_pixel_data)
     );
 
     // ========================================================
     // VGA 扫描时序及物理输出
     // ========================================================
+
+    // 两条渲染路径均为两拍延迟，切换只选择颜色，不改 VGA 时序。
+    assign pixel_data=graphics_enable ? graphics_pixel_data : text_pixel_data;
+    gpu_device u_gpu_device (
+        .clk(sys_clk),.reset(cpu_reset),
+        .req_valid(dev_req_valid[TARGET_GPU]),.req_ready(dev_req_ready[TARGET_GPU]),
+        .req_addr(dev_req_addr[TARGET_GPU*32 +: 32]),.req_write(dev_req_write[TARGET_GPU]),
+        .req_wdata(dev_req_wdata[TARGET_GPU*32 +: 32]),.req_wstrb(dev_req_wstrb[TARGET_GPU*4 +: 4]),
+        .rsp_valid(dev_rsp_valid[TARGET_GPU]),.rsp_ready(dev_rsp_ready[TARGET_GPU]),
+        .rsp_rdata(dev_rsp_rdata[TARGET_GPU*32 +: 32]),.rsp_error(dev_rsp_error[TARGET_GPU]),
+        .h_addr(h_addr),.v_addr(v_addr),.vsync(VGA_VS),
+        .graphics_enable(graphics_enable),.pixel_data(graphics_pixel_data)
+    );
 
     vga_ctrl u_vga_ctrl (
         .clk        (sys_clk),
@@ -529,10 +550,18 @@ module system_top #(
     // 5 号目标：GPIO 外设
     // ========================================================
 
+    wire beep_start, beep_busy;
+    audio_beep u_audio_beep (
+        .clk(sys_clk),.reset(cpu_reset),.start(beep_start),
+        .busy(beep_busy),.audio_pwm(AUD_PWM),.audio_sd(AUD_SD)
+    );
+
     gpio_device u_gpio_device (
         .clk   (sys_clk),
         .reset (bus_reset),
 
+        .beep_busy (beep_busy),
+        .beep_start(beep_start),
         .switches (SW),
         .leds     (LED),
 

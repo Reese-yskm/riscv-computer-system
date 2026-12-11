@@ -1,11 +1,12 @@
 #include "sys.h"
+#include "am_apps.h"
 
 /* ============================================================
  * 简短命令解释器：命令名称、手册和执行入口共享一张表。
  * ls 列出内置命令，不访问文件系统；man 显示静态使用说明。
  * echo 输出参数文本，包含数字、内部空格和符号，不做计算、
  * 引号解释、变量展开、重定向或命令替换。
- * 输入编辑、长度限制与来源切换仍由 main.c 处理。
+ * 输入编辑由 editor.c 处理；AM 应用通过命令同步调用并返回。
  * ============================================================ */
 
 typedef void (*command_handler)(const char *args);
@@ -26,6 +27,9 @@ static void cmd_time(const char *args);
 static void cmd_fib(const char *args);
 static void cmd_uart(const char *args);
 static void cmd_crypt(const char *args);
+static void cmd_type(const char *args);
+static void cmd_bench(const char *args);
+static void cmd_amtest(const char *args);
 
 static const command_entry commands[] = {
     {"ls", "ls", "List built-in commands (not files).",
@@ -43,7 +47,13 @@ static const command_entry commands[] = {
     {"uart", "uart", "Show UART configuration and queue counts.",
      "uart", "115200 8O1; RX and TX queued bytes.", cmd_uart},
     {"crypt", "crypt", "LFSR demo; SW15=1, nonzero SW[7:0] key.",
-     "crypt", "Raw transformed text; BTNU reloads, Ctrl+] exits.", cmd_crypt}
+     "crypt", "Raw transformed text; BTNU reloads, Ctrl+] exits.", cmd_crypt},
+    {"type", "type", "AM falling-letter game; 1/2/3 speed, Esc exits.",
+     "type", "Pixel game on VGA; return to the same terminal.", cmd_type},
+    {"bench", "bench [RUNS]", "Dhrystone; 100..1000000 runs, default 10000.",
+     "bench 10000", "PASS/FAIL, time, throughput and course reference score.", cmd_bench},
+    {"amtest", "amtest", "Show AM platform and device capabilities.",
+     "amtest", "TRM/IOE, GPU, input and timer configuration.", cmd_amtest}
 };
 
 static unsigned int command_count(void)
@@ -166,6 +176,7 @@ void shell_execute(const char *line)
         console_set_color(CONSOLE_WHITE);
         return;
     }
+    audio_unknown_command();
     error_line("Unknown Command; use ls or man COMMAND.");
 }
 
@@ -174,4 +185,33 @@ void shell_prompt(void)
     console_set_color(CONSOLE_GREEN);
     putstr("MyOS > ");
     console_set_color(CONSOLE_WHITE);
+}
+
+/* 补全与 ls/man 使用同一张命令表，不另维护命令名称副本。 */
+unsigned int shell_matches(const char *prefix, unsigned int len,
+                           const char **matches, unsigned int capacity)
+{
+    unsigned int i,n=0;
+    for(i=0;i<command_count();++i) {
+        if(my_strncmp(prefix,commands[i].name,(int)len)) continue;
+        if(n<capacity) matches[n]=commands[i].name;
+        ++n;
+    }
+    return n;
+}
+
+/* AM 应用只在参数合法时启动，参数错误沿用红色提示，不触发音效。 */
+static void cmd_type(const char *args)
+{
+    if(no_arguments(args,"type")) am_launch_typing();
+}
+static void cmd_bench(const char *args)
+{
+    int runs=*args?my_atoi(args):10000;
+    if(runs<100 || runs>1000000) { error_line("Usage: bench 100..1000000"); return; }
+    am_launch_benchmark((unsigned int)runs);
+}
+static void cmd_amtest(const char *args)
+{
+    if(no_arguments(args,"amtest")) am_show_info();
 }

@@ -1,9 +1,9 @@
 `include "soc_defs.vh"
 
 module soc_interconnect #(
-    // bit0～bit7 分别对应下方定义的八个目标。
+    // bit0～bit8 分别对应下方定义的九个目标。
     // 未接入的目标应设置为 0，访问时返回错误，不等待响应。
-    parameter [7:0] SLAVE_ENABLE = 8'b11111111
+    parameter [8:0] SLAVE_ENABLE = 9'b111111111
 )(
     input  wire         clk,
     input  wire         reset,
@@ -26,7 +26,7 @@ module soc_interconnect #(
     output reg          cpu_rsp_error, // 本次访问发生错误
 
     // ========================================================
-    // 八个目标的请求接口
+    // 九个目标的请求接口
     // 第 i 个目标：
     //   dev_req_valid[i]
     //   dev_req_ready[i]
@@ -36,15 +36,15 @@ module soc_interconnect #(
     //   dev_req_wstrb[i*4  +: 4]
     // ========================================================
 
-    output reg  [7:0]   dev_req_valid,
-    input  wire [7:0]   dev_req_ready,
-    output wire [255:0] dev_req_addr,
-    output wire [7:0]   dev_req_write,
-    output wire [255:0] dev_req_wdata,
-    output wire [31:0]  dev_req_wstrb,
+    output reg  [8:0]   dev_req_valid,
+    input  wire [8:0]   dev_req_ready,
+    output wire [287:0] dev_req_addr,
+    output wire [8:0]   dev_req_write,
+    output wire [287:0] dev_req_wdata,
+    output wire [35:0]  dev_req_wstrb,
 
     // ========================================================
-    // 八个目标的响应接口
+    // 九个目标的响应接口
     // 第 i 个目标：
     //   dev_rsp_valid[i]
     //   dev_rsp_ready[i]
@@ -52,24 +52,26 @@ module soc_interconnect #(
     //   dev_rsp_error[i]
     // ========================================================
 
-    input  wire [7:0]   dev_rsp_valid,
-    output reg  [7:0]   dev_rsp_ready,
-    input  wire [255:0] dev_rsp_rdata,
-    input  wire [7:0]   dev_rsp_error
+    input  wire [8:0]   dev_rsp_valid,
+    output reg  [8:0]   dev_rsp_ready,
+    input  wire [287:0] dev_rsp_rdata,
+    input  wire [8:0]   dev_rsp_error
 );
 
     // ========================================================
     // 目标编号
     // ========================================================
 
-    localparam [2:0] TARGET_IMEM    = 3'd0; // 程序存储器数据读端口
-    localparam [2:0] TARGET_DMEM    = 3'd1; // 数据 RAM
-    localparam [2:0] TARGET_VRAM    = 3'd2; // 字符显存
-    localparam [2:0] TARGET_DISPLAY = 3'd3; // 显示控制寄存器
-    localparam [2:0] TARGET_KBD     = 3'd4; // 键盘外设
-    localparam [2:0] TARGET_GPIO    = 3'd5; // GPIO 外设
-    localparam [2:0] TARGET_TIMER   = 3'd6; // 定时器外设
-    localparam [2:0] TARGET_UART    = 3'd7; // 串口外设
+    localparam [3:0] TARGET_IMEM    = 4'd0; // 程序存储器数据读端口
+    localparam [3:0] TARGET_DMEM    = 4'd1; // 数据 RAM
+    localparam [3:0] TARGET_VRAM    = 4'd2; // 字符显存
+    localparam [3:0] TARGET_DISPLAY = 4'd3; // 显示控制寄存器
+    localparam [3:0] TARGET_KBD     = 4'd4; // 键盘外设
+    localparam [3:0] TARGET_GPIO    = 4'd5; // GPIO 外设
+    localparam [3:0] TARGET_TIMER   = 4'd6; // 定时器外设
+    localparam [3:0] TARGET_UART    = 4'd7; // 串口外设
+
+    localparam [3:0] TARGET_GPU = 4'd8; // 像素显存及图形控制
 
     // ========================================================
     // 状态定义
@@ -93,13 +95,13 @@ module soc_interconnect #(
     reg        req_write_reg;         // 当前事务是否为写操作
     reg [31:0] req_wdata_reg;          // 当前事务的写入数据
     reg [3:0]  req_wstrb_reg;          // 当前事务的字节写使能
-    reg [2:0]  target_reg;             // 当前事务选中的目标
+    reg [3:0]  target_reg;             // 当前事务选中的目标
 
     // ========================================================
     // 对当前 CPU 请求进行地址译码
     // ========================================================
 
-    reg [2:0] decoded_target;          // 当前地址对应的目标编号
+    reg [3:0] decoded_target;          // 当前地址对应的目标编号
     reg       address_hit;            // 当前地址属于已定义的区域
     wire      request_error;          // 请求不能转发给目标
 
@@ -141,6 +143,12 @@ module soc_interconnect #(
                  (cpu_req_addr < (`SOC_UART_BASE + `SOC_UART_BYTES))) begin
             decoded_target = TARGET_UART;
         end
+        else if (((cpu_req_addr >= `SOC_GPU_BASE) &&
+                  (cpu_req_addr < (`SOC_GPU_BASE + `SOC_GPU_BYTES))) ||
+                 ((cpu_req_addr >= `SOC_GPU_FB_BASE) &&
+                  (cpu_req_addr < (`SOC_GPU_FB_BASE + `SOC_GPU_FB_BYTES)))) begin
+            decoded_target = TARGET_GPU;
+        end
         else begin
             address_hit = 1'b0;
         end
@@ -166,18 +174,18 @@ module soc_interconnect #(
 
     assign cpu_req_ready = !reset && (state == IDLE);
 
-    assign dev_req_addr  = {8{req_addr_reg}};
-    assign dev_req_write = {8{req_write_reg}};
-    assign dev_req_wdata = {8{req_wdata_reg}};
-    assign dev_req_wstrb = {8{req_wstrb_reg}};
+    assign dev_req_addr  = {9{req_addr_reg}};
+    assign dev_req_write = {9{req_write_reg}};
+    assign dev_req_wdata = {9{req_wdata_reg}};
+    assign dev_req_wstrb = {9{req_wstrb_reg}};
 
     // ========================================================
     // 请求转发和响应选择
     // ========================================================
 
     always @(*) begin
-        dev_req_valid = 8'b00000000;
-        dev_rsp_ready = 8'b00000000;
+        dev_req_valid = 9'b000000000;
+        dev_rsp_ready = 9'b000000000;
 
         cpu_rsp_valid = 1'b0;
         cpu_rsp_rdata = 32'd0;

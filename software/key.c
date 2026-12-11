@@ -26,7 +26,7 @@ static char translate(unsigned int c, int sh)
     case 0x2e:return sh?'%':'5'; case 0x36:return sh?'^':'6';
     case 0x3d:return sh?'&':'7'; case 0x3e:return sh?'*':'8';
     case 0x46:return sh?'(':'9'; case 0x45:return sh?')':'0';
-    case 0x29:return ' '; case 0x5a:return '\n'; case 0x66:return '\b';
+    case 0x0d:return '\t'; case 0x29:return ' '; case 0x5a:return '\n'; case 0x66:return '\b';
     case 0x4e:return sh?'_':'-'; case 0x55:return sh?'+':'=';
     case 0x54:return sh?'{':'['; case 0x5b:return sh?'}':']';
     case 0x5d:return sh?'|':'\\'; case 0x4c:return sh?':':';';
@@ -36,7 +36,7 @@ static char translate(unsigned int c, int sh)
     }
 }
 
-char get_key(void)
+int get_key_event(void)
 {
     volatile uint32_t *head=(volatile uint32_t *)KEY_HEAD_ADDR;
     volatile const uint32_t *tail=(volatile const uint32_t *)KEY_TAIL_ADDR;
@@ -51,7 +51,16 @@ char get_key(void)
         shift_down=!break_prefix; break_prefix=0; extended_prefix=0; return 0;
     }
     if (code==0x58u && !break_prefix) caps_lock=!caps_lock;
-    if (extended_prefix) { extended_prefix=0; break_prefix=0; return 0; }
+    if (extended_prefix) {
+        int released=break_prefix;
+        extended_prefix=0; break_prefix=0;
+        if(released) return 0;
+        switch(code) {
+        case 0x6b:return KEY_LEFT; case 0x74:return KEY_RIGHT;
+        case 0x75:return KEY_UP; case 0x72:return KEY_DOWN;
+        case 0x71:return KEY_DELETE; default:return 0;
+        }
+    }
     if (break_prefix) { break_prefix=0; return 0; }
     {
         char ch=translate(code,shift_down);
@@ -59,4 +68,18 @@ char get_key(void)
         else if (ch>='A' && ch<='Z' && caps_lock) ch=(char)(ch-'A'+'a');
         return ch;
     }
+}
+
+/* 加密演示仍只消费 ASCII，不把方向键事件截断成字符。 */
+char get_key(void)
+{
+    int event=get_key_event();
+    return event>0 && event<128 ? (char)event : 0;
+}
+
+/* 应用使用独立 AM 键盘解码器，返回时清除终端的瞬时前缀和 Shift。
+ * Caps Lock 保留终端之前的逻辑状态，避免陈旧断码影响下一条命令。 */
+void keyboard_reset_state(void)
+{
+    shift_down=0; break_prefix=0; extended_prefix=0;
 }

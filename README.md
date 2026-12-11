@@ -45,6 +45,34 @@ cd riscv-computer-system
 
 Linux 中运行硬件工程需要安装对应的 Linux 版 Vivado；使用 Windows 版 Vivado 时，按上面的 Windows 或 WSL 方法放置仓库。
 
+## Windows PowerShell 串口终端
+
+在通过 USB 连接开发板的 Windows 电脑上操作。按 Win + X 打开“终端”或“Windows PowerShell”；这些命令不要求在仓库目录下执行。
+
+首次使用先安装 Python 3，并在 PowerShell 中安装 pyserial：
+
+```powershell
+python -m pip install pyserial
+```
+
+在设备管理器中展开“端口（COM 和 LPT）”，找到开发板对应的 USB Serial Port，记下 COM 编号。下面以 COM6 为例，其他电脑必须替换成实际编号：
+
+```powershell
+python -m serial.tools.miniterm COM6 115200 --parity O --eol CRLF --raw --exit-char 24
+```
+
+参数含义：COM6 为端口，115200 为波特率，`--parity O` 为奇校验（字母 O），`--eol CRLF` 设置回车换行，`--raw` 保留原始控制／颜色序列，`--exit-char 24` 将电脑终端退出键设为 Ctrl+X。数据格式为 8 数据位、奇校验、1 停止位（8O1）；不启用流控和本地回显。颜色显示还需要电脑终端支持 ANSI。
+
+开发板烧录配套 bitstream 后，设置 SW14=0（普通运行）、SW15=1（串口输入）。连接后按 Enter 获取提示符，再输入 `hello` 并回车，预期收到 `Hello World!`。普通输出同时送到 VGA 和串口；命令和加密测试详见 [当前版本操作说明书](当前版本操作说明书.md)。
+
+| 操作 | 按键或方式 |
+| --- | --- |
+| 关闭电脑串口终端并释放端口 | Ctrl+X；不会停止开发板 CPU |
+| 退出开发板 crypt 加密模式 | Ctrl+]，返回 MyOS 提示符；不关闭电脑串口终端 |
+| 切换回 PS/2 键盘输入 | SW15 拨到 0 |
+
+运行串口程序下载脚本前，先用 Ctrl+X 退出此终端，避免两个程序同时占用同一 COM 口。设备管理器只用来查看端口，不是在那里输入命令或打开收发窗口。
+
 ## 设置自己的提交身份
 
 每台电脑首次使用该仓库时，在仓库目录内执行，将示例内容替换成自己的信息：
@@ -96,3 +124,34 @@ git push
 尽量避免同时修改同一个 RTL 文件或 `system.xpr`。修改工程文件、添加源码或调整 IP 时，先与组员协调；其他人拉取后重新打开工程。
 
 Windows 与 WSL 操作同一份仓库时，依次使用 Git，避免同时提交、拉取或切换分支。
+
+
+## 当前本地新增功能（2026-12-11，待重新生成硬件）
+
+终端加入左右移动、中间插删、上下 8 条历史和 Tab 命令补全，最长 127 字符；不增加 Home/End、Ctrl 系列快捷键或 clear。输入未知命令后，板上 J8 音频输出一次约 80 ms 的提示音，其他音效暂未实现。
+
+普通终端仍使用上面的 **115200、8O1** 命令；程序下载模式改为 **921600、8O1、二进制分块**，每块最多 256 字、只确认一次，不做 CRC 和全镜像读回。必须先重新生成并烧录本轮新 bitstream；仓库现有 bitstream 仍是修改前版本。
+
+下载前 Ctrl+X 关闭 miniterm，SW14 从 0 拨到 1，在仓库根目录执行（COM6 替换为实际端口）：
+
+```powershell
+python software/uart_load.py COM6 --imem system/system.srcs/sources_1/imports/instruction.mem --dmem system/system.srcs/sources_1/imports/terminal_data.mem
+```
+
+成功后 SW14 拨回 0，再以 115200 打开普通终端。完整操作、恢复方法及本轮待验收项见 [当前版本操作说明书](当前版本操作说明书.md)。本轮只在本地修改、编译和静态检查，未运行 RTL 仿真，未上传。
+
+
+## AM、图形游戏与 CPU 性能测试（2026-12-11，本地工作版）
+
+AM 已整理到 `software/am/`，与现有 MyOS 一次编译，不再需要单独下载 AM 程序。运行 `type`，按 1/2/3 选速度，进入学长下落字母游戏的像素适配版，Esc 返回原终端；`bench [RUNS]` 运行 Dhrystone，`amtest` 查询 AM 能力。
+
+本轮新增 640×480、16 色可编程调色板图形硬件，字符终端保留。**需重新生成并烧录新 bitstream；已发布的旧 bitstream 未更新。** 工程内两份 `.mem` 已同步为包含终端、AM、游戏及 benchmark 的同次构建。完整目录、支持范围和来源见 [AM 说明](software/am/README.md)，操作见 [当前版本操作说明书](当前版本操作说明书.md)。
+
+用户已要求不再测试，本轮后续仅完成文件整理。未运行 RTL 行为仿真、综合、实现或上传；测试代码和待验收事项已保留。
+
+
+## 发布状态补充（2026-12-11）
+
+已删除 `typing`、`dry` 别名，只保留游戏命令 `type` 和性能命令 `bench`，其他终端命令保留。`bench` 新源码按配置、结果、毫秒耗时、吞吐量和课程参考分数分栏输出。相关命令表、补全和内置 man 已同步。
+
+用户已实板反馈此前 AM／游戏及性能测试工作正常，但最近这次命令精简与输出调整按要求未编译、未测试。工程内两份 `.mem` 仍来自调整前的 AM 整合构建，尚含旧别名及旧输出；应先在 software 重新执行 `make -B`，再成对更新工程镜像或通过新版硬件串口加载新镜像。仓库 `bitstreams/system_top.bit` 仍是更早的发布产物，不包含本轮新增图形硬件；若使用当前源码，需要自行重新生成、烧录相应位流。不要把此前通过记录视为最近修改已验证。

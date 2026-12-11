@@ -6,7 +6,10 @@ PYTHON  ?= python3
 
 OUT := build
 ELF := $(OUT)/main.elf
-OBJS := main.o sys.o key.o uart.o shell.o startup.o
+AM_SOURCES := $(wildcard am/platform/nexysa7/*.c) $(wildcard am/klib/*.c) $(wildcard am/assets/*.c) \
+              $(wildcard am/apps/typing/*.c) $(wildcard am/apps/dhrystone/*.c)
+AM_OBJS := $(patsubst %.c,$(OUT)/%.o,$(AM_SOURCES))
+OBJS := main.o sys.o key.o uart.o shell.o editor.o input.o audio.o startup.o $(AM_OBJS)
 
 ARCH := -march=rv32im -mabi=ilp32 -mcmodel=medany -mstrict-align \
         -mno-relax -msmall-data-limit=0
@@ -14,6 +17,7 @@ CFLAGS := $(ARCH) -O1 -g -Wall -Wextra -Wshadow -Wconversion \
           -ffreestanding -fno-builtin -fno-common -fno-pic -fno-pie \
           -fno-stack-protector -fno-unwind-tables \
           -fno-asynchronous-unwind-tables
+CFLAGS += -I. -Iam/include -DARCH_H=\"arch/riscv.h\"
 LDFLAGS := $(ARCH) -fno-pie -no-pie -nostdlib -nostartfiles -nodefaultlibs \
            -Wl,-T,sections.ld -Wl,-Map,$(OUT)/main.map \
            -Wl,--no-relax -Wl,--build-id=none -Wl,-e,entry
@@ -39,11 +43,17 @@ uart.o: uart.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
 shell.o: shell.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
+editor.o input.o audio.o: %.o: %.c sys.h
+	$(CC) $(CFLAGS) -c $< -o $@
 startup.o: startup.S
 	$(CC) $(ARCH) -fno-pic -fno-pie -g -c $< -o $@
 
+$(OUT)/am/%.o: am/%.c sys.h $(wildcard am/include/*.h)
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
 $(ELF): $(OBJS) sections.ld | $(OUT)
-	$(CC) $(LDFLAGS) $(OBJS) -o $@
+	$(CC) $(LDFLAGS) $(OBJS) -lgcc -o $@
 	$(READELF) -h -S $@
 
 $(OUT)/main.dump: $(ELF)

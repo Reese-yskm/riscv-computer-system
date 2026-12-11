@@ -177,3 +177,90 @@ int __modsi3(int a,int b)
     r=__umodsi3(ua,ub);
     return a<0?(int)(0u-r):(int)r;
 }
+
+/* ============================================================
+ * 编辑行绘制：VGA 直接更新字符/属性，串口使用 ANSI 相对光标。
+ * 输入行按 VGA 的 70 列显式换行，串口窗口请至少保留 70 列。
+ * 删除残留、跨行移动及底部滚屏统一处理，提示符不被删除。
+ * ============================================================ */
+static unsigned int edit_row, edit_len, edit_pos;
+static void ansi_move(unsigned int n, char direction)
+{
+    char digits[10]; unsigned int count=0;
+    if(!n) return;
+    uart_put_byte(27); uart_put_byte('[');
+    while(n) { digits[count++]=(char)('0'+n%10u); n/=10u; }
+    while(count) uart_put_byte((uint8_t)digits[--count]);
+    uart_put_byte((uint8_t)direction);
+}
+void console_edit_begin(void)
+{
+    if(col) putch('\n');
+    edit_row=row; edit_len=edit_pos=0;
+}
+void console_edit_render(const char *text, unsigned int len, unsigned int pos)
+{
+    static const char prompt[]="MyOS > ";
+    unsigned int old_rows=(7u+edit_len)/70u;
+    unsigned int rows=(7u+len)/70u;
+    unsigned int last=old_rows>rows?old_rows:rows;
+    unsigned int r,c,index;
+    /* 为本次新增的显示行滚屏；锚点随画面上移，不改变编辑文本。 */
+    while(edit_row+last>=30u) { scroll(); --edit_row; }
+    for(r=0;r<=last;++r) for(c=0;c<70u;++c) {
+        uint8_t ch=' ',attr=CONSOLE_WHITE;
+        index=r*70u+c;
+        if(index<7u) { ch=(uint8_t)prompt[index]; attr=CONSOLE_GREEN; }
+        else if(index-7u<len) ch=(uint8_t)text[index-7u];
+        vram[(edit_row+r)*128u+c]=ch;
+        attrs[(edit_row+r)*128u+c]=attr;
+    }
+    uart_put_byte('\r'); ansi_move((7u+edit_pos)/70u,'A');
+    for(r=0;r<=last;++r) {
+        uart_put_byte(27); uart_put_byte('['); uart_put_byte('2'); uart_put_byte('K');
+        if(!r) {
+            const char *p=prompt;
+            console_set_color(CONSOLE_GREEN);
+            while(*p) uart_put_byte((uint8_t)*p++);
+            console_set_color(CONSOLE_WHITE);
+        }
+        for(c=r?0u:7u;c<70u;++c) {
+            index=r*70u+c;
+            if(index>=7u && index-7u<len) uart_put_byte((uint8_t)text[index-7u]);
+        }
+        if(r<last) { uart_put_byte('\r'); uart_put_byte('\n'); }
+    }
+    uart_put_byte('\r'); ansi_move(last-(7u+pos)/70u,'A');
+    ansi_move((7u+pos)%70u,'C');
+    edit_len=len; edit_pos=pos;
+    row=edit_row+(7u+pos)/70u; col=(7u+pos)%70u;
+    cursor_update();
+}
+void console_edit_finish(const char *text, unsigned int len)
+{
+    console_edit_render(text,len,len); putch('\n');
+}
+
+/* ============================================================
+ * 应用上下文：只保存终端显示，不重新初始化历史和命令表。
+ * 游戏中的临时 putch 不会破坏返回后终端原有的字符与颜色。
+ * ============================================================ */
+static uint8_t saved_chars[8192], saved_attrs[8192], saved_color;
+static unsigned int saved_row,saved_col;
+static uint32_t saved_top,saved_cursor;
+void console_app_save(void)
+{
+    saved_row=row; saved_col=col; saved_color=current_attr;
+    saved_top=*top; saved_cursor=*cctrl;
+    for(unsigned int i=0;i<8192u;++i) { saved_chars[i]=vram[i]; saved_attrs[i]=attrs[i]; }
+    *cctrl=0;
+}
+void console_app_restore(void)
+{
+    for(unsigned int i=0;i<8192u;++i) { vram[i]=saved_chars[i]; attrs[i]=saved_attrs[i]; }
+    row=saved_row; col=saved_col; *top=saved_top;
+    *crow=row; *ccol=col; *cctrl=saved_cursor;
+    console_set_color(saved_color);
+    /* 串口图形交互只显示文字；换行结束状态行，重新接收终端输出。 */
+    uart_console_putch('\n');
+}

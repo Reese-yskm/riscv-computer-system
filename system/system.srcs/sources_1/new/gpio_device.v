@@ -7,17 +7,19 @@
 // 功能：
 // 1. 读取板载 16 个拨码开关。
 // 2. 控制板载 16 个 LED。
+// 3. 触发固定提示音，硬件计时，不阻塞 CPU。
 //
 // 地址          寄存器          访问方式与含义
 // 0x00400000    开关状态        只读，低 16 位对应 SW[15:0]
 // 0x00400004    LED 状态        可读写，低 16 位对应 LED[15:0]
+// 0x00400008    提示音控制      写 bit0=1 触发；读 bit0 为忙状态
 //
 // 读取时高 16 位返回 0。
 // 写 LED 时只保存低 16 位，高 16 位忽略。
 // LED 输出高电平表示点亮，复位后全部熄灭。
 //
 // 所有访问必须按 4 字节对齐。
-// 写 LED 必须使用完整的 32 位写入。
+// 写 LED、提示音控制必须使用完整的 32 位写入。
 // 写开关寄存器或访问未定义地址，返回错误。
 //
 // 开关输入经过两级寄存器同步。
@@ -33,6 +35,9 @@ module gpio_device (
     input  wire [15:0] switches,   // 板载拨码开关输入
     output reg  [15:0] leds,      // 板载 LED 输出
 
+    input  wire        beep_busy, // 提示音正在播放
+    output reg         beep_start,// 单周期触发脉冲
+
     // ========================================================
     // CPU 访问接口
     // ========================================================
@@ -42,7 +47,7 @@ module gpio_device (
     input  wire [31:0] req_addr,   // 完整系统字节地址
     input  wire        req_write,  // 1：写；0：读
     input  wire [31:0] req_wdata,  // 寄存器写入值
-    input  wire [3:0]  req_wstrb,  // 写 LED 必须为 4'b1111
+    input  wire [3:0]  req_wstrb,  // 写寄存器必须为 4'b1111
 
     output reg         rsp_valid, // 本次访问响应有效
     input  wire        rsp_ready, // 互连可以接收响应
@@ -56,6 +61,7 @@ module gpio_device (
 
     localparam [31:0] SWITCH_OFFSET = 32'h0000_0000;
     localparam [31:0] LED_OFFSET    = 32'h0000_0004;
+    localparam [31:0] BEEP_OFFSET   = 32'h0000_0008;
 
     // ========================================================
     // 开关输入同步
@@ -106,24 +112,28 @@ module gpio_device (
     assign switch_hit = (reg_offset == SWITCH_OFFSET);
     assign led_hit    = (reg_offset == LED_OFFSET);
 
-    assign register_hit = switch_hit || led_hit;
+    wire beep_hit = (reg_offset == BEEP_OFFSET);
+    assign register_hit = switch_hit || led_hit || beep_hit;
 
     assign request_error =
         !address_ok ||
         !register_hit ||
-        (req_write && (!led_hit || (req_wstrb != 4'b1111)));
+        (req_write && (!(led_hit || beep_hit) || (req_wstrb != 4'b1111)));
 
     // ========================================================
-    // LED 输出寄存器
-    // 只在合法写请求被接收时更新一次。
+    // LED 输出寄存器和提示音单周期触发
+    // 只在对应合法写请求被接收时更新一次。
     // ========================================================
 
     always @(posedge clk) begin
         if (reset) begin
             leds <= 16'd0;
+            beep_start <= 1'b0;
         end
-        else if (accept && req_write && !request_error) begin
-            leds <= req_wdata[15:0];
+        else begin
+            beep_start <= accept && req_write && !request_error && beep_hit && req_wdata[0];
+            if (accept && req_write && !request_error && led_hit)
+                leds <= req_wdata[15:0];
         end
     end
 
@@ -135,6 +145,7 @@ module gpio_device (
     wire [31:0] selected_rdata;
 
     assign selected_rdata =
+        beep_hit ? {31'd0, beep_busy} :
         led_hit
         ? {16'd0, leds}
         : {16'd0, switches_sync};

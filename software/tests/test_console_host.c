@@ -14,7 +14,11 @@
 static char captured[200000];
 static unsigned int captured_count;
 static unsigned int checks;
-static unsigned int crypto_calls;
+static unsigned int crypto_calls, beep_calls, typing_calls, bench_calls, info_calls;
+void am_launch_typing(void) { ++typing_calls; }
+void am_launch_benchmark(unsigned int runs) { ++bench_calls; assert(runs>=100 && runs<=1000000); }
+void am_show_info(void) { ++info_calls; }
+void audio_unknown_command(void) { ++beep_calls; }
 
 static void *map_mmio(uintptr_t address, size_t bytes)
 {
@@ -95,11 +99,11 @@ int main(void)
     execute_expect("echo", "\n");
     execute_expect("  echo   42", "42\n");
     execute_expect("   ", "");
-    execute_expect("ls","ls  man  echo  hello  time  fib  uart  crypt\n");
+    execute_expect("ls","ls  man  echo  hello  time  fib  uart  crypt  type  bench  amtest\n");
     check(strstr(captured,"\033[0;36;40m")!=NULL);
     execute_expect("man fib","fib - manual\nUsage: fib N\nCalculate Fibonacci number, N=0..46.\nExample: fib 9\nResult: fib(9) = 34\n");
     check(strstr(captured,"\033[0;33;40m")!=NULL);
-    execute_expect("man","Usage: man COMMAND\nls  man  echo  hello  time  fib  uart  crypt\n");
+    execute_expect("man","Usage: man COMMAND\nls  man  echo  hello  time  fib  uart  crypt  type  bench  amtest\n");
     execute_expect("man fib extra","No manual entry. Use: man COMMAND; ls lists commands.\n");
     execute_expect("man missing","No manual entry. Use: man COMMAND; ls lists commands.\n");
     execute_expect("echoes 123","Unknown Command; use ls or man COMMAND.\n");
@@ -115,6 +119,14 @@ int main(void)
     execute_expect("time","Time(us, low32): 12345\n");
     execute_expect("uart","UART: 115200 8O1, polling, no flow control\nRX queued: 2, TX queued: 3\n");
     execute_expect("crypt",""); check(crypto_calls==1);
+
+    check(beep_calls==1); /* Only echoes is an unknown command; argument errors remain silent. */
+
+    execute_expect("type", ""); check(typing_calls==1);
+    execute_expect("bench", ""); execute_expect("bench 100", ""); check(bench_calls==2);
+    execute_expect("bench 0", "Usage: bench 100..1000000\n"); check(bench_calls==2);
+    execute_expect("type extra", "Usage: type\n"); check(typing_calls==1);
+    execute_expect("amtest", ""); check(info_calls==1); check(beep_calls==1);
 
     /* Newline at row 29 scrolls both planes by one row. */
     captured_count=0;

@@ -23,6 +23,8 @@
 #define KEY_FIFO_DEPTH     32u
 
 #define GPIO_BASE          0x00400000u
+#define AUDIO_BEEP_ADDR    (GPIO_BASE + 0x08u) /* 写 1 触发，读 bit0 忙 */
+void audio_unknown_command(void);
 #define TIMER_BASE         0x00500000u
 #define TIMER_LOW_ADDR     (TIMER_BASE + 0x00u)
 
@@ -68,12 +70,31 @@ void console_set_color(uint8_t color);
 void shell_execute(const char *line);
 void shell_prompt(void);
 void vga_init(void);
+void console_app_save(void);
+void console_app_restore(void);
 void putch(char ch);
 void vga_putch(char ch); /* 只显示，不镜像到串口，供原始密文输出使用。 */
 void putstr(const char *s);
 void print_int(int n);
 void print_uint32(uint32_t n);
+/* 普通字符沿用 ASCII，扩展按键使用独立事件值，不混入命令文本。 */
+enum { KEY_LEFT=256, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_DELETE };
+#define EDIT_LINE_SIZE 128u
+#define EDIT_HISTORY_SIZE 8u
+int get_key_event(void);
+void keyboard_reset_state(void);
 char get_key(void);
+int serial_key_event(uint8_t byte, uint32_t now);
+void serial_keys_reset(void);
+void line_editor_begin(void);
+int line_editor_feed(int event);
+const char *line_editor_text(void);
+unsigned int line_editor_cursor(void);
+void console_edit_begin(void);
+void console_edit_render(const char *text, unsigned int len, unsigned int pos);
+void console_edit_finish(const char *text, unsigned int len);
+unsigned int shell_matches(const char *prefix, unsigned int len,
+                           const char **matches, unsigned int capacity);
 int my_strcmp(const char *a, const char *b);
 int my_strncmp(const char *a, const char *b, int n);
 int my_atoi(const char *s);

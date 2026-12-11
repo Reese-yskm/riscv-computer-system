@@ -55,19 +55,24 @@ module tb_soc_devices;
     wire [31:0] cpu_rsp_rdata;
     wire        cpu_rsp_error;
 
-    wire [7:0]   dev_req_valid;
-    wire [7:0]   dev_req_ready;
-    wire [255:0] dev_req_addr;
-    wire [7:0]   dev_req_write;
-    wire [255:0] dev_req_wdata;
-    wire [31:0]  dev_req_wstrb;
+    wire [8:0]   dev_req_valid;
+    wire [8:0]   dev_req_ready;
+    wire [287:0] dev_req_addr;
+    wire [8:0]   dev_req_write;
+    wire [287:0] dev_req_wdata;
+    wire [35:0]  dev_req_wstrb;
 
-    wire [7:0]   dev_rsp_valid;
-    wire [7:0]   dev_rsp_ready;
-    wire [255:0] dev_rsp_rdata;
-    wire [7:0]   dev_rsp_error;
+    wire [8:0]   dev_rsp_valid;
+    wire [8:0]   dev_rsp_ready;
+    wire [287:0] dev_rsp_rdata;
+    wire [8:0]   dev_rsp_error;
 
-    soc_interconnect dut (
+    // 此平台回归原八路外设，图形目标另在 tb_gpu_device 覆盖。
+    assign dev_req_ready[8]=1'b0;
+    assign dev_rsp_valid[8]=1'b0;
+    assign dev_rsp_error[8]=1'b0;
+    assign dev_rsp_rdata[287:256]=32'd0;
+    soc_interconnect #(.SLAVE_ENABLE(9'h0ff)) dut (
         .loader_write_enable(1'b0),
         .clk   (clk),
         .reset (reset),
@@ -212,6 +217,7 @@ module tb_soc_devices;
     wire [15:0] leds;
 
     gpio_device u_gpio_device (
+        .beep_busy(1'b0),.beep_start(),
         `CONNECT_BUS(5),
         .switches (switches),
         .leds     (leds)
@@ -272,11 +278,11 @@ module tb_soc_devices;
             // 请求最多只能发给一个目标。
             check(
                 (dev_req_valid &
-                 (dev_req_valid - 8'd1)) == 8'd0,
+                 (dev_req_valid - 9'd1)) == 9'd0,
                 "Device request must be one-hot or zero"
             );
 
-            for (k = 0; k < 8; k = k + 1) begin
+            for (k = 0; k < 9; k = k + 1) begin
                 if (dev_req_valid[k] && dev_req_ready[k])
                     forwarded = forwarded + 1;
             end
@@ -618,7 +624,11 @@ module tb_soc_devices;
         write_expect(GPIO + 4, 0, 4'b0011, 1);
         read_expect(GPIO + 4, 32'h0000_1234);
 
-        access_bus(0, GPIO + 8, 0, 0, 1, value);
+        read_expect(GPIO + 8, 0);
+        write_expect(GPIO + 8, 1, 4'b1111, 0);
+        read_expect(GPIO + 4, 32'h0000_1234); // 音效触发不改变 LED。
+        write_expect(GPIO + 8, 1, 4'b0011, 1);
+        access_bus(0, GPIO + 12, 0, 0, 1, value);
 
         $display("CASE: microsecond timer");
 

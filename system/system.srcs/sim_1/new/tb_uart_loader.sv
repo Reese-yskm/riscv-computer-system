@@ -3,12 +3,12 @@
 
 // ============================================================
 // 独立加载器集成自检：真实 UART 位流、互连、IMEM、DMEM 和 CPU。
-// 只缩短开关消抖，串口仍为 50 MHz / 115200 / 8O1。
+// 只缩短开关消抖，串口仍为 50 MHz / 921600 / 8O1。
 // 覆盖写入/读回/字索引、边界及帧错误、错误锁定、重新加载、
 // CPU 重新启动及正常运行时程序区写保护。测试不参与综合。
 // ============================================================
 module tb_uart_loader;
-    localparam real BIT_NS=1_000_000_000.0/115200.0;
+    localparam real BIT_NS=1_000_000_000.0/`SOC_UART_LOAD_BAUD;
     reg clk=0;
     always #10 clk=~clk;
     reg reset=1, select_switch=0, serial_in=1;
@@ -60,10 +60,10 @@ module tb_uart_loader;
     assign cqr=!active && bqr;
     assign csv=!active && bsv;
     assign csd=bsd; assign cse=bse;
-    wire [7:0] dqv,dqr,dqw,dsv,dsr,dse;
-    wire [255:0] dqa,dqd,dsd;
-    wire [31:0] dqm;
-    soc_interconnect #(.SLAVE_ENABLE(8'h03)) fabric(
+    wire [8:0] dqv,dqr,dqw,dsv,dsr,dse;
+    wire [287:0] dqa,dqd,dsd;
+    wire [35:0] dqm;
+    soc_interconnect #(.SLAVE_ENABLE(9'h003)) fabric(
         .clk(clk),.reset(bus_reset),.loader_write_enable(active),
         .cpu_req_valid(bqv),.cpu_req_ready(bqr),.cpu_req_addr(bqa),
         .cpu_req_write(bqw),.cpu_req_wdata(bqd),.cpu_req_wstrb(bqm),
@@ -72,8 +72,8 @@ module tb_uart_loader;
         .dev_req_write(dqw),.dev_req_wdata(dqd),.dev_req_wstrb(dqm),
         .dev_rsp_valid(dsv),.dev_rsp_ready(dsr),.dev_rsp_rdata(dsd),.dev_rsp_error(dse)
     );
-    assign dqr[7:2]=0; assign dsv[7:2]=0;
-    assign dse[7:2]=0; assign dsd[255:64]=0;
+    assign dqr[8:2]=0; assign dsv[8:2]=0;
+    assign dse[8:2]=0; assign dsd[287:64]=0;
     instruction_mem #(.INIT_FILE("")) imem(
         .clk(clk),.reset(bus_reset),.loader_write_enable(active),
         .if_req_valid(iqv),.if_req_ready(iqr),.if_req_addr(iqa),
@@ -146,6 +146,17 @@ module tb_uart_loader;
     always @(negedge clk) if(active && !reset)
         check(cpu_reset && !iqv && !cqv,"CPU cannot access memory while loading");
 
+    // 快速协议真实连续发送，每块只等一次 ACK，覆盖载荷中的命令字符。
+    task automatic block_header(input byte region,input integer index,input integer count);
+        send_byte("b",0); send_byte(10,0); send_byte(region,0);
+        send_byte(index[7:0],0); send_byte(index[15:8],0);
+        send_byte(count[7:0],0); send_byte(count[15:8],0);
+    endtask
+    task automatic binary_word(input logic [31:0] value);
+        integer lane;
+        for(lane=0;lane<4;lane++) send_byte(value[lane*8 +: 8],0);
+    endtask
+    integer n;
     initial begin
         repeat(6) @(negedge clk); reset=0; select_switch=1;
         expect_line("L");
@@ -183,6 +194,24 @@ module tb_uart_loader;
         check(imem.ram[0]==32'h00900093,"CPU did not overwrite its program");
         // SW14 保持为 1，q 后不能立即再次进入。
         repeat(30) @(negedge clk); check(!active,"no immediate re-entry while switch high");
+        select_switch=0; repeat(20) @(negedge clk);
+        select_switch=1; expect_line("L");
+        $display("CASE: binary blocks, maximum payload and memory boundaries");
+        block_header("d",0,256);
+        for(n=0;n<256;n++) binary_word(32'h710d0a62 ^ n);
+        expect_line("K");
+        for(n=0;n<256;n++) check(dmem.ram[n]==(32'h710d0a62 ^ n),"binary byte order and continuous receive");
+        block_header("i",16383,1); binary_word(32'h80000013); expect_line("K");
+        check(imem.ram[16383]==32'h80000013,"last IMEM word allowed");
+        block_header("d",32767,1); binary_word(32'hffffffff); expect_line("K");
+        check(dmem.ram[32767]==32'hffffffff,"last DMEM word allowed");
+        block_header("i",16383,2); expect_line("E"); command("q","E");
+        check(active,"binary range failure keeps CPU reset"); command("r","K");
+        block_header("d",0,0); expect_line("E"); command("r","K");
+        block_header("d",0,257); expect_line("E"); command("r","K");
+        block_header("x",0,1); expect_line("E"); command("r","K");
+        block_header("d",0,1); send_byte(8'h71,1); expect_line("E");
+        command("q","E"); check(active,"binary parity failure cannot start CPU");
         $display("Checks: %0d Errors: %0d",checks,errors);
         if(errors!=0) $fatal(1,"RESULT: FAIL");
         $display("RESULT: PASS"); $finish;
