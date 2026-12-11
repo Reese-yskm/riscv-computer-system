@@ -31,3 +31,6 @@ __pycache__/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Published board-programming artifact
+!/bitstreams/system_top.bit
