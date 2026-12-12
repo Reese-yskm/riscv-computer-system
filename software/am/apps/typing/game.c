@@ -2,7 +2,7 @@
  * 基于 BryanHeBY/NJU_DigitalDesignProject 的终端 type 游戏。
  * 来源提交见 ../../upstream/PROVENANCE.md，原文保存在 upstream。
  * 保留下落、命中反弹、漏字/误击统计及三档速度。
- * 本板适配：可反复调用、图形模式、像素 HUD 和终端返回。
+ * 本板适配：可反复调用、动态分辨率、DDR 多帧、像素 HUD 和终端返回。
  * ============================================================ */
 #include <am.h>
 #include <klib.h>
@@ -240,6 +240,7 @@ char lut[256] = {
 
 int am_typing_game(void)
 {
+  int result=0;
   typing_previous_count=0;
   pre_len = 0; hit=miss=wrong=0; speed=1;
   srand((unsigned int)io_read(AM_TIMER_UPTIME).us);
@@ -271,10 +272,11 @@ int am_typing_game(void)
         goto ret;
   }
   memset(chars, 0, sizeof(chars));
-  am_graphics_prepare();
+  if(!am_graphics_prepare()) { result=1; goto ret; }
   video_init();
-  am_graphics_show();
+  if(!am_graphics_show()) { result=1; goto ret; }
   render();
+  if(!am_graphics_ok()) { result=1; goto ret; }
   
   uint64_t begin_us = io_read(AM_TIMER_UPTIME).us;
   
@@ -305,12 +307,13 @@ int am_typing_game(void)
     if (current > rendered)
     {
       render();
+      if(!am_graphics_ok()) { result=1; goto ret; }
       rendered = current;
     }
   }
 
 ret:
-  am_graphics_end();
+  if(!am_graphics_end()) result=1;
   putch('\n');
-  return 0;
+  return result;
 }

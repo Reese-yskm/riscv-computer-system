@@ -1,0 +1,61 @@
+{
+  "built_at": "2026-12-12T18:29:54+08:00",
+  "target": "RV32IM / ILP32 / 50 MHz; BRAM boot; DDR AM graphics",
+  "entry": "0x00000000",
+  "software_source_sha256": "eb31bdcc7312263246e4c44914379e30de1c6664657e8fc8650720607bce53c6",
+  "elf_sha256": "87bb273810755d213f0d29dccfd190472fe8fe865e6aa7ebfcdc4e8b63243073",
+  "sections": {
+    ".text": {
+      "address": "0x00000000",
+      "bytes": 31608
+    },
+    ".rodata": {
+      "address": "0x00100000",
+      "bytes": 7644
+    },
+    ".data": {
+      "address": "0x00101DDC",
+      "bytes": 308
+    },
+    ".bss": {
+      "address": "0x00101F10",
+      "bytes": 75604
+    }
+  },
+  "bss_end": "0x00114664",
+  "stack_bottom": "0x0011F000",
+  "stack_top": "0x00120000",
+  "heap_space_before_stack_bytes": 43420,
+  "images": [
+    {
+      "path": "system/system.srcs/sources_1/imports/instruction.mem",
+      "word_count": 16384,
+      "word_data_sha256": "67fac459cf46784d55fb062c5f31e2b76f07ff01c2896412ca9fc11e7485abce"
+    },
+    {
+      "path": "system/system.srcs/sources_1/imports/terminal_data.mem",
+      "word_count": 32768,
+      "word_data_sha256": "0b122ca8d832f40c792161070d3df36eb29f8e30df478d4c1689dd03b5a3193a"
+    }
+  ],
+  "bitstream_updated": true,
+  "hardware_synthesized": true,
+  "hardware_tested_on_board": false,
+  "note": "Paired firmware images verified against the ELF. Published bitstream copied from user-generated implementation on 2026-12-12; board validation remains pending.",
+  "host_tests": {
+    "console_checks": 8341,
+    "editor_input_checks": 53221,
+    "am_checks": 2276,
+    "uart_loader_cases": 6,
+    "result": "PASS"
+  },
+  "project_check": "Vivado 2020.2 reopened; registered source/images present; BD validated; 5 IP up-to-date; no synthesis run",
+  "published_bitstream": {
+    "path": "bitstreams/system_top.bit",
+    "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",
+    "generated_at": "2026-12-12T19:18:53+08:00",
+    "setup_wns_ns": 1.187,
+    "hold_whs_ns": 0.017,
+    "routing_errors": 0
+  }
+}

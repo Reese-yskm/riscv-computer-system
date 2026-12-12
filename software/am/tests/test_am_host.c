@@ -11,6 +11,9 @@
 #include "sys.h"
 #include "nexysa7.h"
 #include <klib.h>
+#include <am-graphics.h>
+#include "ddr_video.h"
+#include <limits.h>
 
 char _end[1],_stack_bottom[1];
 static unsigned int checks,received_calls;
@@ -51,6 +54,157 @@ void check_hit(char ch);
 void game_logic_update(int frame);
 void render(void);
 static uint8_t hud_copy[32*640];
+/* 模拟帧边界的延迟确认，不在写寄存器的同一时刻切前台。
+ * 每次 DDR 写都检查角色及行边界；原字符显存仍由真实 sys.c 管理。 */
+static unsigned int video_delay,pending_slot,video_presents;
+static uint32_t pending_base;
+static int pending_enable,video_stall;
+static unsigned long ddr_writes;
+static uint16_t expected_ddr[800*600];
+static volatile uint32_t *video_regs=(volatile uint32_t *)DDR_VIDEO_BASE;
+uint32_t am_host_video_read(unsigned offset) { return video_regs[offset/4u]; }
+void am_host_video_write(unsigned offset,uint32_t value)
+{
+    if(offset==0u || offset==0x2cu) {
+        CHECK((video_regs[0x14u/4u]&2u)==0);
+        CHECK(value<=1u);
+        if(offset==0x2cu) CHECK((video_regs[0x14u/4u]&4u)!=0);
+        pending_slot=video_regs[0x28u/4u];CHECK(pending_slot<3u);
+        pending_base=video_regs[(pending_slot==0u?0x10u:pending_slot==1u?0x20u:0x24u)/4u];
+        pending_enable=offset==0u?(int)value:1;
+        video_regs[0x14u/4u]|=2u;video_delay=3;
+        if(offset==0u)video_regs[0]=value;
+    } else {
+        CHECK(offset==0x10u || offset==0x20u || offset==0x24u || offset==0x28u);
+        video_regs[offset/4u]=value;
+    }
+}
+void am_host_video_poll(void)
+{
+    *(volatile uint32_t *)TIMER_LOW_ADDR+=1000u;
+    if(video_delay && !video_stall && --video_delay==0u) {
+        video_regs[0x14u/4u]=(video_regs[0x14u/4u]&1u)|(pending_enable?4u:0u);
+        video_regs[0x30u/4u]=pending_base;video_regs[0x34u/4u]=pending_slot;
+        ++video_regs[0x38u/4u];++video_regs[0x18u/4u];++video_presents;
+    }
+}
+void am_host_gpu_store(unsigned slot,unsigned offset,uint32_t value,unsigned bytes)
+{
+    uint32_t status=video_regs[0x14u/4u];
+    if(slot>=3u || (bytes!=2u && bytes!=4u) || offset%bytes ||
+       offset>=DDR_VIDEO_FRAME_BYTES || offset%DDR_VIDEO_STRIDE+bytes>1600u ||
+       ((status&4u) && slot==video_regs[0x34u/4u]) || ((status&2u) && slot==pending_slot))
+        CHECK(!"Write to foreground/pending buffer or outside active pixels");
+    uintptr_t at=DDR_VIDEO_DEFAULT_FB+slot*DDR_VIDEO_SLOT_BYTES+offset;
+    if(bytes==4u)*(volatile uint32_t *)at=value;else *(volatile uint16_t *)at=(uint16_t)value;
+    ++ddr_writes;
+}
+static uint16_t ddr_pixel(unsigned slot,unsigned x,unsigned y)
+{
+    return *(volatile uint16_t *)(uintptr_t)(DDR_VIDEO_DEFAULT_FB+slot*DDR_VIDEO_SLOT_BYTES+y*DDR_VIDEO_STRIDE+x*2u);
+}
+static uint16_t reference_color(uint32_t value)
+{
+    return (uint16_t)((((value>>20)&15u)<<8)|(((value>>12)&15u)<<4)|((value>>4)&15u));
+}
+static void expected_draw(int x,int y,const uint32_t *pixels,int width,int height)
+{
+    for(int row=0;row<height;++row)for(int col=0;col<width;++col) {
+        int64_t xx=(int64_t)x+col,yy=(int64_t)y+row;
+        if(xx>=0 && xx<800 && yy>=0 && yy<600)
+            expected_ddr[(size_t)yy*800u+(size_t)xx]=reference_color(pixels[row*width+col]);
+    }
+}
+static void check_ddr_frames(void)
+{
+    for(unsigned slot=0;slot<3u;++slot)for(unsigned y=0;y<600u;++y) {
+        for(unsigned x=0;x<800u;++x)
+            if(ddr_pixel(slot,x,y)!=expected_ddr[y*800u+x])CHECK(!"Incremental frame content mismatch");
+        volatile const uint8_t *padding=(volatile const uint8_t *)(uintptr_t)(DDR_VIDEO_DEFAULT_FB+slot*DDR_VIDEO_SLOT_BYTES+y*DDR_VIDEO_STRIDE);
+        for(unsigned offset=1600;offset<2048u;++offset)if(padding[offset]!=0xa5u)CHECK(!"Row padding overwritten");
+    }
+    CHECK(1);
+}
+static void sync_ddr(void)
+{
+    AM_GPU_FBDRAW_T flush={.sync=true};ioe_write(AM_GPU_FBDRAW,&flush);
+    CHECK(am_graphics_ok());CHECK((video_regs[0x14u/4u]&6u)==4u);
+    check_ddr_frames();
+}
+static int root_scan(uint8_t code);
+extern int screen_w,screen_h;
+static void test_ddr_backend(void)
+{
+    CHECK(am_graphics_end());video_regs[0x14u/4u]=1u;am_gpu_probe();
+    AM_GPU_CONFIG_T config;unsigned long before=ddr_writes;
+    ioe_read(AM_GPU_CONFIG,&config);
+    CHECK(config.width==800 && config.height==600 && config.vmemsz==(int)DDR_VIDEO_FRAME_BYTES);
+    CHECK(ddr_writes==before);CHECK(am_graphics_is_ddr());
+    memset((void *)(uintptr_t)DDR_VIDEO_DEFAULT_FB,0xa5,3u*DDR_VIDEO_SLOT_BYTES);
+    memset(expected_ddr,0,sizeof(expected_ddr));
+    CHECK(am_graphics_prepare());CHECK((video_regs[0x14u/4u]&4u)==0);check_ddr_frames();
+    uint32_t pixels[]={0xeeeeee,0xff0033,0x00cc33,0x2a0a29,0x1248ac,0x13579b};
+    AM_GPU_FBDRAW_T draw={.x=-1,.y=-1,.pixels=pixels,.w=2,.h=2};
+    ioe_write(AM_GPU_FBDRAW,&draw);expected_draw(-1,-1,pixels,2,2);
+    CHECK(ddr_pixel(0,0,0)==0);CHECK(ddr_pixel(1,0,0)==reference_color(pixels[3]));
+    draw=(AM_GPU_FBDRAW_T){.x=1,.y=4,.pixels=pixels,.w=3,.h=2};
+    ioe_write(AM_GPU_FBDRAW,&draw);expected_draw(1,4,pixels,3,2);
+    sync_ddr();CHECK(video_regs[0x34u/4u]==1u);
+    draw=(AM_GPU_FBDRAW_T){.x=799,.y=599,.pixels=pixels,.w=2,.h=2};
+    ioe_write(AM_GPU_FBDRAW,&draw);expected_draw(799,599,pixels,2,2);
+    CHECK(ddr_pixel(1,799,599)==0);before=ddr_writes;
+    sync_ddr();CHECK(video_regs[0x34u/4u]==2u);
+    CHECK(ddr_writes==before+1u); /* 单像素修改只补一个旧前台字，不复制整帧。 */
+    draw=(AM_GPU_FBDRAW_T){.x=2,.y=5,.pixels=pixels,.w=1,.h=1};
+    ioe_write(AM_GPU_FBDRAW,&draw);expected_draw(2,5,pixels,1,1);
+    sync_ddr();CHECK(video_regs[0x34u/4u]==0u);
+    unsigned presents=video_presents;sync_ddr();CHECK(video_presents==presents);
+    uint32_t many[32];
+    for(unsigned i=0;i<32u;++i)many[i]=((i&15u)<<20)|((i>>4)<<12)|(((i*3u)&15u)<<4);
+    draw=(AM_GPU_FBDRAW_T){.x=0,.y=10,.pixels=many,.w=32,.h=1};
+    ioe_write(AM_GPU_FBDRAW,&draw);expected_draw(0,10,many,32,1);sync_ddr();
+    for(unsigned i=0;i<32u;++i)for(unsigned j=0;j<i;++j)CHECK(ddr_pixel(1,i,10)!=ddr_pixel(1,j,10));
+    draw=(AM_GPU_FBDRAW_T){.x=798,.y=20,.pixels=pixels,.w=3,.h=2};
+    ioe_write(AM_GPU_FBDRAW,&draw);expected_draw(798,20,pixels,3,2);sync_ddr();
+    before=ddr_writes;
+    draw=(AM_GPU_FBDRAW_T){.x=INT_MAX,.y=INT_MAX,.pixels=pixels,.w=2,.h=2};ioe_write(AM_GPU_FBDRAW,&draw);
+    draw=(AM_GPU_FBDRAW_T){.x=INT_MIN,.y=INT_MIN,.pixels=pixels,.w=INT_MAX,.h=INT_MAX};ioe_write(AM_GPU_FBDRAW,&draw);
+    CHECK(ddr_writes==before && am_graphics_ok());
+    CHECK(am_graphics_end());CHECK((video_regs[0x14u/4u]&6u)==0u);CHECK(*(volatile uint32_t *)AM_GPU_MODE==0);
+
+    /* 预先生成“原终端 + 返回提示”的完整期望画面，验证启动器恢复。 */
+    uint8_t chars_expected[8192],attrs_expected[8192];
+    vga_init();console_set_color(CONSOLE_GREEN);
+        for(unsigned line=0;line<70u;++line)putch('\n'); /* 覆盖滚动与 64 行环形缓冲回卷。 */
+        putstr("saved DDR terminal");
+    putstr("Typing game finished; terminal restored.\n");
+    memcpy(chars_expected,(void *)VGA_START,8192);memcpy(attrs_expected,(void *)VGA_ATTR_START,8192);
+    uint32_t expected_top=*(volatile uint32_t *)DISP_TOP_ROW;
+    uint32_t expected_row=*(volatile uint32_t *)DISP_CURSOR_ROW,expected_col=*(volatile uint32_t *)DISP_CURSOR_COL;
+    *(volatile uint32_t *)GPIO_BASE=1u<<15;
+    for(unsigned round=0;round<2u;++round) {
+        vga_init();console_set_color(CONSOLE_GREEN);
+        for(unsigned line=0;line<70u;++line)putch('\n'); /* 覆盖滚动与 64 行环形缓冲回卷。 */
+        putstr("saved DDR terminal");
+        CHECK(root_scan(0x12)==0);
+        received_calls=0;scripted_game=1;am_launch_typing();scripted_game=0;
+        CHECK(received_calls==18);CHECK(screen_w==800 && screen_h==600);
+        CHECK((video_regs[0x14u/4u]&6u)==0u);CHECK(root_scan(0x1c)=='a');
+        CHECK(!memcmp(chars_expected,(void *)VGA_START,8192));
+        CHECK(!memcmp(attrs_expected,(void *)VGA_ATTR_START,8192));
+        CHECK(*(volatile uint32_t *)DISP_TOP_ROW==expected_top);
+        CHECK(*(volatile uint32_t *)DISP_CURSOR_ROW==expected_row && *(volatile uint32_t *)DISP_CURSOR_COL==expected_col);
+        CHECK(*(volatile uint32_t *)DISP_CURSOR_CTRL==(DISP_CURSOR_ENABLE|DISP_CURSOR_BLINK));
+    }
+    /* 丢失换帧确认时不永久卡住；确认恢复后可关闭显示并再次进入。 */
+    CHECK(am_graphics_prepare());video_stall=1;CHECK(!am_graphics_show());CHECK(!am_graphics_ok());
+    video_stall=0;CHECK(am_graphics_end());CHECK((video_regs[0x14u/4u]&6u)==0u);
+    CHECK(am_graphics_prepare());CHECK(am_graphics_show());
+    video_regs[0x14u/4u]&=~5u; /* 失去 ready 时 active=0，仍必须关闭旧 enable。 */
+    CHECK(am_graphics_end());CHECK(video_regs[0]==0u);video_regs[0x14u/4u]=1u;
+    fprintf(stderr,"DDR backend: delayed commits, role checks, incremental frames and terminal restore PASS (%lu writes)\n",ddr_writes);
+}
+
 static AM_INPUT_KEYBRD_T scan(uint8_t code)
 {
     uint32_t tail=*(volatile uint32_t *)KEY_TAIL_ADDR;
@@ -67,6 +221,7 @@ static int root_scan(uint8_t code)
 }
 int main(void)
 {
+    map_page(DDR_VIDEO_BASE,4096);map_page(DDR_VIDEO_DEFAULT_FB,3u*DDR_VIDEO_SLOT_BYTES);
     map_page(VGA_START,0x11000); map_page(KEYBOARD_BASE,4096);
     map_page(GPIO_BASE,4096); map_page(TIMER_BASE,4096);
     map_page(UART_BASE,4096); map_page(AM_GPU_BASE,4096); map_page(AM_GPU_FB_BASE,0x4b000);
@@ -93,7 +248,9 @@ int main(void)
     AM_GPU_CONFIG_T config; ioe_read(AM_GPU_CONFIG,&config);
     CHECK(config.present && !config.has_accel && config.width==640 && config.height==480);
 
-    __am_gpu_init();
+    video_regs[0x14u/4u]=1u; /* 配置查询后不因就绪变化改变该会话的分辨率。 */
+    CHECK(__am_gpu_init()==0);ioe_read(AM_GPU_CONFIG,&config);CHECK(config.width==640);
+    video_regs[0x14u/4u]=0u;
     uint32_t pixels[]={0xeeeeee,0xff0033,0x00cc33,0x2a0a29};
     AM_GPU_FBDRAW_T draw={.x=-1,.y=-1,.pixels=pixels,.w=2,.h=2,.sync=false};
     ioe_write(AM_GPU_FBDRAW,&draw);
@@ -146,6 +303,7 @@ int main(void)
     game_logic_update(3); CHECK(miss==1 && chars[0].v==0);
     CHECK(strstr(output,"Result       : PASS")!=NULL);
     CHECK(strstr(output,"Typing game finished; terminal restored.")!=NULL);
+    test_ddr_backend();
     fprintf(stderr,"AM host tests: %u checks, PASS\n",checks);
     return 0;
 }

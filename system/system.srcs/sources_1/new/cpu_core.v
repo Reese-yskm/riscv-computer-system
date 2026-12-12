@@ -13,7 +13,7 @@
 // 所有流水线寄存器统一在 clk 上升沿更新。
 //
 // 外部接口：
-// if_*：连接 instruction_mem 的取指端口。
+// if_*：连接 BRAM/DDR 取指路由，DDR 由外部 I-Cache 管理。
 // data_*：连接 soc_interconnect 的 CPU 数据访问端口。
 // 所有接口都允许接收方等待，不假设固定响应周期。
 //
@@ -127,7 +127,8 @@ module cpu_core (
 
     output wire        commit_valid,
     output wire [31:0] commit_pc,
-    output wire [31:0] commit_instr
+    output wire [31:0] commit_instr,
+    output wire        icache_invalidate // FENCE.I：清除缓存并重取后续指令
 );
 
     // ========================================================
@@ -789,12 +790,14 @@ module cpu_core (
 
     assign ex_ready = !EX_valid || ex_fire;
 
+    wire EX_fence_i=EX_instr[6:0]==7'b0001111 && EX_instr[14:12]==3'b001;
     assign redirect_valid =
         ex_fire &&
-        EX_take_branch &&
+        (EX_take_branch || EX_fence_i) &&
         (EX_final_fault == FAULT_NONE);
 
-    assign redirect_pc = EX_branch_target;
+    assign icache_invalidate=ex_fire && EX_fence_i && EX_final_fault==FAULT_NONE;
+    assign redirect_pc = EX_fence_i ? EX_pc+32'd4 : EX_branch_target;
 
     assign id_fire =
         !reset &&

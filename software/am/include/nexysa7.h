@@ -4,7 +4,7 @@
 
 /* ============================================================
  * 本板平台接口：应用通过 AM 读设备，不散落 MMIO 地址。
- * 字符终端与像素显存独立；后续替换显示后端时保持应用接口。
+ * 字符终端与像素显存独立；DDR 与原显存后端保持同一应用接口。
  * ============================================================ */
 #define AM_GPU_WIDTH 640
 #define AM_GPU_HEIGHT 480
@@ -15,7 +15,10 @@
 #define AM_GPU_FRAME (AM_GPU_BASE+0x10u)
 #define AM_GPU_PALETTE (AM_GPU_BASE+0x40u)
 void am_platform_begin(void);
-void am_platform_end(void);
+bool am_platform_end(void);
+void am_gpu_probe(void);
+void am_gpu_config(AM_GPU_CONFIG_T *config);
+bool am_gpu_ready(void);
 void am_gpu_mode(int enabled);
 int __am_gpu_init(void);
 void am_gpu_reset(void);

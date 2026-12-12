@@ -153,7 +153,7 @@
 `define SOC_FLASH_BASE      32'h3000_0000 // 预留 Flash 窗口
 `define SOC_FLASH_BYTES     32'h0100_0000 // Flash 窗口大小：16 MiB
 
-`define SOC_DDR_BASE        32'h8000_0000 // 预留 DDR2 窗口
+`define SOC_DDR_BASE        32'h8000_0000 // 已接入 MIG 的 DDR2 数据窗口
 `define SOC_DDR_BYTES       32'h0800_0000 // DDR2 窗口大小：128 MiB
 
 // ============================================================
@@ -164,5 +164,14 @@
 `define SOC_GPU_FB_BASE    32'h0080_0000
 `define SOC_GPU_FB_BYTES   32'h0004_B000
 // ============================================================
+
+// ============================================================
+// 进阶 AXI/DDR：保留 BRAM 启动，同时支持 DDR 取指和数据访问。
+// DDR 取指和 I/D Cache 已接入；CSR、中断和 Flash 启动尚未实现。
+// ============================================================
+`define SOC_DDR_VIDEO_BASE   32'h0090_0000
+`define SOC_DDR_VIDEO_BYTES  32'h0000_1000
+`define SOC_DDR_UNCACHED_BASE 32'h8700_0000 // 显存及共享缓冲，不建立地址别名
+`define SOC_CACHE_CTRL_BASE 32'h00A0_0000 // Cache 使能、失效和命中统计
 
 `endif

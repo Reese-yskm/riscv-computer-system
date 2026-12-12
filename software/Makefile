@@ -9,7 +9,7 @@ ELF := $(OUT)/main.elf
 AM_SOURCES := $(wildcard am/platform/nexysa7/*.c) $(wildcard am/klib/*.c) $(wildcard am/assets/*.c) \
               $(wildcard am/apps/typing/*.c) $(wildcard am/apps/dhrystone/*.c)
 AM_OBJS := $(patsubst %.c,$(OUT)/%.o,$(AM_SOURCES))
-OBJS := main.o sys.o key.o uart.o shell.o editor.o input.o audio.o startup.o $(AM_OBJS)
+OBJS := main.o sys.o key.o uart.o shell.o editor.o input.o audio.o eval.o startup.o $(AM_OBJS)
 
 ARCH := -march=rv32im -mabi=ilp32 -mcmodel=medany -mstrict-align \
         -mno-relax -msmall-data-limit=0
@@ -33,7 +33,7 @@ check:
 $(OUT):
 	mkdir -p $(OUT)
 
-main.o: main.c sys.h
+main.o: main.c sys.h am/include/am-graphics.h
 	$(CC) $(CFLAGS) -c $< -o $@
 sys.o: sys.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -41,14 +41,16 @@ key.o: key.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
 uart.o: uart.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
-shell.o: shell.c sys.h
+shell.o: shell.c sys.h am_apps.h eval.h
 	$(CC) $(CFLAGS) -c $< -o $@
 editor.o input.o audio.o: %.o: %.c sys.h
+	$(CC) $(CFLAGS) -c $< -o $@
+eval.o: eval.c eval.h sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
 startup.o: startup.S
 	$(CC) $(ARCH) -fno-pic -fno-pie -g -c $< -o $@
 
-$(OUT)/am/%.o: am/%.c sys.h $(wildcard am/include/*.h)
+$(OUT)/am/%.o: am/%.c sys.h ddr_video.h $(wildcard am/include/*.h)
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 

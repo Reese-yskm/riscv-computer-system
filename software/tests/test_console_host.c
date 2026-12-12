@@ -10,6 +10,7 @@
 #include <sys/mman.h>
 #endif
 #include "sys.h"
+#include "eval.h"
 
 static char captured[200000];
 static unsigned int captured_count;
@@ -99,11 +100,11 @@ int main(void)
     execute_expect("echo", "\n");
     execute_expect("  echo   42", "42\n");
     execute_expect("   ", "");
-    execute_expect("ls","ls  man  echo  hello  time  fib  uart  crypt  type  bench  amtest\n");
+    execute_expect("ls","ls  man  echo  hello  time  fib  uart  crypt  type  bench  amtest  eval\n");
     check(strstr(captured,"\033[0;36;40m")!=NULL);
     execute_expect("man fib","fib - manual\nUsage: fib N\nCalculate Fibonacci number, N=0..46.\nExample: fib 9\nResult: fib(9) = 34\n");
     check(strstr(captured,"\033[0;33;40m")!=NULL);
-    execute_expect("man","Usage: man COMMAND\nls  man  echo  hello  time  fib  uart  crypt  type  bench  amtest\n");
+    execute_expect("man","Usage: man COMMAND\nls  man  echo  hello  time  fib  uart  crypt  type  bench  amtest  eval\n");
     execute_expect("man fib extra","No manual entry. Use: man COMMAND; ls lists commands.\n");
     execute_expect("man missing","No manual entry. Use: man COMMAND; ls lists commands.\n");
     execute_expect("echoes 123","Unknown Command; use ls or man COMMAND.\n");
@@ -127,6 +128,46 @@ int main(void)
     execute_expect("bench 0", "Usage: bench 100..1000000\n"); check(bench_calls==2);
     execute_expect("type extra", "Usage: type\n"); check(typing_calls==1);
     execute_expect("amtest", ""); check(info_calls==1); check(beep_calls==1);
+
+    /* eval 的语义、短路和错误路径；仅准备用例，本轮不执行。 */
+    execute_expect("eval 1+2", "3  (0x00000003)\n");
+    execute_expect("eval 2+3*4", "14  (0x0000000E)\n");
+    execute_expect("eval (2+3)*4", "20  (0x00000014)\n");
+    execute_expect("eval -5+2", "-3  (0xFFFFFFFD)\n");
+    execute_expect("eval 7/2", "3  (0x00000003)\n");
+    execute_expect("eval -7/2", "-3  (0xFFFFFFFD)\n");
+    execute_expect("eval -7%3", "-1  (0xFFFFFFFF)\n");
+    execute_expect("eval 0x10+10", "26  (0x0000001A)\n");
+    execute_expect("eval 2147483647+1", "-2147483648  (0x80000000)\n");
+    execute_expect("eval 0x80000000/-1", "-2147483648  (0x80000000)\n");
+    execute_expect("eval 0x80000000%-1", "0  (0x00000000)\n");
+    execute_expect("eval 0xFFFFFFFF<0", "1  (0x00000001)\n");
+    execute_expect("eval (3<5)&&(2==2)", "1  (0x00000001)\n");
+    execute_expect("eval !0 || 1/0", "1  (0x00000001)\n");
+    execute_expect("eval 0&&(1/0)", "0  (0x00000000)\n");
+    execute_expect("eval 1/0", "Error: division by zero\n");
+    execute_expect("eval 1%0", "Error: remainder by zero\n");
+    execute_expect("eval (1+2", "Error: missing ')'\n");
+    execute_expect("eval 1+", "Error: expected a number or '('\n");
+    execute_expect("eval 0x", "Error: expected hexadecimal digits after 0x\n");
+    execute_expect("eval 4294967296", "Error: number exceeds 32 bits\n");
+    execute_expect("eval", "Usage: eval EXPRESSION\n");
+    check(beep_calls==1); /* 表达式错误不增加未知命令音效次数。 */
+    {
+        eval_result_t result;
+        check(eval_expression("1!=2 && 3>=3 && 4<=5",&result) && result.value==1u);
+        check(eval_expression("0 || 2 && 3",&result) && result.value==1u);
+        check(eval_expression("0xFFFFFFFF*2",&result) && result.value==0xfffffffeu);
+        check(!eval_expression("0 && (1+)",&result)); /* 短路仍检查语法。 */
+        check(!eval_expression("1 2",&result));
+        char nested[64]; unsigned int n;
+        for(n=0;n<26u;++n) nested[n]='(';
+        nested[26]='1';
+        for(n=27;n<53u;++n) nested[n]=')';
+        nested[53]=0;
+        check(!eval_expression(nested,&result));
+        check(!strcmp(result.error,"expression nesting too deep"));
+    }
 
     /* Newline at row 29 scrolls both planes by one row. */
     captured_count=0;

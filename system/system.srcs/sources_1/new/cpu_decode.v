@@ -17,7 +17,7 @@
 // ECALL、EBREAK 的识别。
 //
 // 当前不支持：
-// CSR、压缩指令、FENCE.I 等。
+// CSR、压缩指令等。
 // 未支持或编码非法的指令通过 illegal 标志交给 cpu_core。
 // 不允许将未支持指令静默当作正常运算执行。
 //
@@ -438,11 +438,11 @@ module cpu_decode (
 
             // =================================================
             // FENCE
-            // 不包含 FENCE.I。
+            // FENCE.I 由 cpu_core 同步失效 I-Cache 并重新取下一条指令。
             // =================================================
 
             7'b0001111: begin
-                if (funct3 == 3'b000) begin
+                if (funct3 == 3'b000 || funct3 == 3'b001) begin
                     illegal  = 1'b0;
                     is_fence = 1'b1;
                 end

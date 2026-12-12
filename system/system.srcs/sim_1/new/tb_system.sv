@@ -66,6 +66,7 @@ module tb_system;
 
     wire audio_pwm, audio_sd;
     system_top #(
+        .ENABLE_DDR(0),
         .PROGRAM_INIT_FILE(""),
         .FONT_INIT_FILE("ascii_font.mem")
     ) dut (

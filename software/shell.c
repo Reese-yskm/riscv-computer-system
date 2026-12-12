@@ -1,5 +1,6 @@
 #include "sys.h"
 #include "am_apps.h"
+#include "eval.h"
 
 /* ============================================================
  * 简短命令解释器：命令名称、手册和执行入口共享一张表。
@@ -30,6 +31,7 @@ static void cmd_crypt(const char *args);
 static void cmd_type(const char *args);
 static void cmd_bench(const char *args);
 static void cmd_amtest(const char *args);
+static void cmd_eval(const char *args);
 
 static const command_entry commands[] = {
     {"ls", "ls", "List built-in commands (not files).",
@@ -53,7 +55,9 @@ static const command_entry commands[] = {
     {"bench", "bench [RUNS]", "Dhrystone; 100..1000000 runs, default 10000.",
      "bench 10000", "PASS/FAIL, time, throughput and course reference score.", cmd_bench},
     {"amtest", "amtest", "Show AM platform and device capabilities.",
-     "amtest", "TRM/IOE, GPU, input and timer configuration.", cmd_amtest}
+     "amtest", "TRM/IOE, GPU, input and timer configuration.", cmd_amtest},
+    {"eval", "eval EXPRESSION", "32-bit integers, comparisons and short-circuit logic.",
+     "eval (2+3)*4", "20  (0x00000014); division truncates toward zero.", cmd_eval}
 };
 
 static unsigned int command_count(void)
@@ -214,4 +218,11 @@ static void cmd_bench(const char *args)
 static void cmd_amtest(const char *args)
 {
     if(no_arguments(args,"amtest")) am_show_info();
+}
+
+/* eval 与 echo 分工：前者计算整数表达式，后者继续原样输出文本。 */
+static void cmd_eval(const char *args)
+{
+    if(!*args) { error_line("Usage: eval EXPRESSION"); return; }
+    eval_execute(args);
 }

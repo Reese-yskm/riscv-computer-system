@@ -143,7 +143,8 @@ module soc_interconnect #(
                  (cpu_req_addr < (`SOC_UART_BASE + `SOC_UART_BYTES))) begin
             decoded_target = TARGET_UART;
         end
-        else if (((cpu_req_addr >= `SOC_GPU_BASE) &&
+        else if (((cpu_req_addr >= 32'h00900000) && (cpu_req_addr < 32'h00901000)) ||
+                 ((cpu_req_addr >= `SOC_GPU_BASE) &&
                   (cpu_req_addr < (`SOC_GPU_BASE + `SOC_GPU_BYTES))) ||
                  ((cpu_req_addr >= `SOC_GPU_FB_BASE) &&
                   (cpu_req_addr < (`SOC_GPU_FB_BASE + `SOC_GPU_FB_BYTES)))) begin

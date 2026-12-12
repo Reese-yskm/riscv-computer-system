@@ -1,5 +1,6 @@
 #include "nexysa7.h"
 #include "sys.h"
+#include <am-graphics.h>
 
 /* ============================================================
  * 终端内的应用调用：保存字符画面及状态，返回后恢复同一终端。
@@ -8,9 +9,12 @@
 void am_launch_typing(void)
 {
     console_app_save(); am_platform_begin();
-    (void)am_typing_game();
-    am_platform_end(); console_app_restore();
-    putstr("Typing game finished; terminal restored.\n");
+    int result=am_typing_game();
+    bool stopped=am_platform_end();
+    console_app_restore();
+    if(!stopped) putstr("Graphics stop timeout; terminal state saved, reset the board.\n");
+    else if(result!=0) putstr("Graphics error; terminal restored.\n");
+    else putstr("Typing game finished; terminal restored.\n");
 }
 void am_launch_benchmark(unsigned int runs)
 {
@@ -37,7 +41,8 @@ void am_show_info(void)
     ioe_read(AM_GPU_CONFIG,&gpu); ioe_read(AM_TIMER_UPTIME,&timer);
     putstr("AM: TRM + polling IOE; RV32IM / ILP32\n");
     putstr("GPU: "); print_int(gpu.width); putch('x'); print_int(gpu.height);
-    putstr(", 16 programmable RGB444 colors\n");
+    if(am_graphics_is_ddr()) putstr(", RGB444 / 4096 colors / 3 DDR buffers\n");
+    else putstr(", 16 programmable RGB444 colors / BRAM fallback\n");
     putstr("Input: PS/2 events or SW15 UART letters/digits/Esc\n");
     putstr("Timer: 64-bit microseconds; CTE/VME/MPE unavailable\n");
     am_platform_end();

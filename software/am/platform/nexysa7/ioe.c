@@ -198,6 +198,8 @@ bool ioe_init(void)
     *(volatile uint32_t *)KEY_HEAD_ADDR=*(volatile uint32_t *)KEY_TAIL_ADDR;
     uart_discard_rx();
     boot_time=timer_uptime();
+    /* 只发现后端，不清屏、不切换显示；bench/amtest 保留终端。 */
+    am_gpu_probe();
     return true;
 }
 void ioe_read(int reg, void *buf)
@@ -213,9 +215,8 @@ void ioe_read(int reg, void *buf)
     case AM_INPUT_CONFIG: *(AM_INPUT_CONFIG_T *)buf=(AM_INPUT_CONFIG_T){ .present=true }; break;
     case AM_INPUT_KEYBRD: *(AM_INPUT_KEYBRD_T *)buf=keyboard_read(); break;
     case AM_GPU_CONFIG:
-        *(AM_GPU_CONFIG_T *)buf=(AM_GPU_CONFIG_T){ .present=true,.has_accel=false,
-            .width=640,.height=480,.vmemsz=640*480 }; break;
-    case AM_GPU_STATUS: *(AM_GPU_STATUS_T *)buf=(AM_GPU_STATUS_T){ .ready=true }; break;
+        am_gpu_config((AM_GPU_CONFIG_T *)buf); break;
+    case AM_GPU_STATUS: *(AM_GPU_STATUS_T *)buf=(AM_GPU_STATUS_T){ .ready=am_gpu_ready() }; break;
     case AM_AUDIO_CONFIG: *(AM_AUDIO_CONFIG_T *)buf=(AM_AUDIO_CONFIG_T){0}; break;
     case AM_DISK_CONFIG: *(AM_DISK_CONFIG_T *)buf=(AM_DISK_CONFIG_T){0}; break;
     case AM_NET_CONFIG: *(AM_NET_CONFIG_T *)buf=(AM_NET_CONFIG_T){0}; break;

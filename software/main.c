@@ -1,4 +1,5 @@
 #include "sys.h"
+#include <am-graphics.h>
 
 /* ============================================================
  * 输入来源选择：SW15=0 键盘，SW15=1 串口。
@@ -11,10 +12,14 @@ int main(void)
     int uart_mode;
 
     uart_init();
+    /* 串口重启只复位 CPU，DDR 显示可能保留上一应用的状态。
+     * 先排空/关闭旧图形模式，再建立当前终端画面。 */
+    bool text_ready=am_graphics_end();
     vga_init();
     uart_mode=console_uart_selected();
     console_set_color(CONSOLE_CYAN);
     putstr("RV32IM MyOS\n");
+    if(!text_ready) putstr("DDR display stop timeout; reset the board.\n");
     console_set_color(CONSOLE_WHITE);
     putstr("Type ls for commands; man COMMAND for help.\n");
     putstr("SW15: 0=keyboard, 1=UART; serial 115200 8O1\n");

@@ -1,6 +1,7 @@
 #include <am.h>
 #include "nexysa7.h"
 #include "sys.h"
+#include <am-graphics.h>
 
 /* ============================================================
  * AM TRM 复用 MyOS 的 putch 与启动代码，不再定义第二个 main。
@@ -21,8 +22,10 @@ void halt(int code)
     for(;;) { }
 }
 void am_platform_begin(void) { keyboard_reset_state(); am_heap_reset(); (void)ioe_init(); }
-void am_platform_end(void)
+bool am_platform_end(void)
 {
-    am_gpu_mode(0); uart_discard_rx(); serial_keys_reset(); keyboard_reset_state();
+    bool stopped=am_graphics_end();
+    uart_discard_rx(); serial_keys_reset(); keyboard_reset_state();
     *(volatile uint32_t *)KEY_HEAD_ADDR=*(volatile uint32_t *)KEY_TAIL_ADDR;
+    return stopped;
 }

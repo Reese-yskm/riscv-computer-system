@@ -4,8 +4,8 @@
 // 系统时钟与复位管理
 //
 // 时钟结构：
-// 板载 100 MHz → clk_wiz_sys → 50 MHz sys_clk。
-// 基础版 CPU、互连、外设和 VGA 均使用 sys_clk。
+// 顶层缓冲后的 100 MHz 经 clk_wiz_sys 得到 50 MHz sys_clk。
+// CPU、外设和旧字符显示使用 sys_clk；DDR VGA 使用独立的 40 MHz 时钟。
 //
 // 依赖 IP：
 // clk_wiz_sys，输入 100 MHz，输出 clk_out1 = 50 MHz。
@@ -46,6 +46,7 @@ module clock_reset (
     // 时钟 IP
     // ========================================================
 
+    // 输入缓冲由 system_top 统一提供，时钟 IP 使用 No_buffer。
     clk_wiz_sys u_clk_wiz_sys (
         .clk_in1  (CLK100MHZ),
         .clk_out1 (sys_clk),

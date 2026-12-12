@@ -9,8 +9,8 @@
 //
 // 时钟：
 // 板载 100 MHz 经 Clocking Wizard 生成 50 MHz。
-// VGA 与其他逻辑同域，扫描计数每两拍推进，像素节奏保持 25 MHz。
-// CPU、互连、存储器、外设及 VGA 均使用同一系统时钟。
+// 原 VGA 路径与系统同域，每两拍推进，像素节奏保持 25 MHz。
+// 新 DDR 显示使用独立 40 MHz，MIG 参考输入为 200 MHz。
 //
 // 复位：
 // BTNC 为高电平按下的复位按钮。
@@ -18,8 +18,8 @@
 // 按钮不直接复位时钟 IP。
 //
 // 系统结构：
-// CPU 取指接口直接连接 instruction_mem 的取指端口。
-// CPU 数据接口与独立加载器经所有权选择后连接互连，再访问九个目标。
+// CPU 从 BRAM 启动；DDR 取指经 I-Cache，共享 DDR 数据入口。
+// CPU 与加载器经所有权选择、AXI 主机及路由访问 DDR 和原九个目标。
 //
 // 目标编号：
 // 0：程序存储器数据端口，普通软件只读，加载器可写
@@ -30,7 +30,7 @@
 // 5：GPIO
 // 6：定时器
 // 7：UART 串口
-// 8：像素图形控制与显存
+// 8：原像素图形控制与显存，以及新 DDR 显示控制寄存器
 //
 // 基础地址表：
 // 0x00000000～0x0000FFFF：64 KiB 指令 RAM，运行时只读。
@@ -43,10 +43,12 @@
 // 0x00500000～0x00500FFF：定时器。
 // 0x00600000～0x00600FFF：UART，终端 115200、8O1；独立下载为 921600。
 //
-// 0x00700000～0x00700FFF：图形控制，0x00800000～0x0084AFFF：像素窗口。
+// 0x00700000～0x00700FFF：原图形控制，0x00800000～0x0084AFFF：原像素窗口。
+// 0x00900000～0x00900FFF：DDR 显示；0x00A00000：Cache 控制。
+// 0x80000000～0x86FFFFFF 可缓存；0x87000000～0x87FFFFFF 不可缓存。
 //
 // 显示：
-// 640×480 像素，70 列×30 行字符，每格 9×16。
+// 默认 640×480，70 列×30 行字符，每格 9×16；DDR 模式为 800×600。
 // 字符显存缓存 64 个物理行，每行跨度 128 字节。
 // 软件通过起始行和光标寄存器控制滚屏与光标位置。
 // 文本编辑、清屏、命令解释均由 CPU 上的 C 软件负责。
@@ -68,7 +70,8 @@
 
 module system_top #(
     parameter PROGRAM_INIT_FILE = "instruction.mem",
-    parameter FONT_INIT_FILE    = "ascii_font.mem"
+    parameter FONT_INIT_FILE    = "ascii_font.mem",
+    parameter ENABLE_DDR = 1 // 板级启用 MIG；原系统行为仿真可设 0
 )(
     input  wire        CLK100MHZ, // 板载 100 MHz 时钟
     input  wire        BTNC,      // 中间按钮，高电平按下
@@ -91,7 +94,21 @@ module system_top #(
     output wire        VGA_HS,    // VGA 行同步，低有效
     output wire        VGA_VS,    // VGA 场同步，低有效
     output wire        AUD_PWM,   // A11：开漏音频输出
-    output wire        AUD_SD     // D12：音频输出使能
+    output wire        AUD_SD,    // D12：音频输出使能
+    output wire [12:0] DDR2_addr,
+    output wire [2:0] DDR2_ba,
+    output wire DDR2_cas_n,
+    output wire DDR2_ck_n,
+    output wire DDR2_ck_p,
+    output wire DDR2_cke,
+    output wire DDR2_cs_n,
+    output wire [1:0] DDR2_dm,
+    inout wire [15:0] DDR2_dq,
+    inout wire [1:0] DDR2_dqs_n,
+    inout wire [1:0] DDR2_dqs_p,
+    output wire DDR2_odt,
+    output wire DDR2_ras_n,
+    output wire DDR2_we_n
 );
 
     // ========================================================
@@ -113,12 +130,19 @@ module system_top #(
     // 系统时钟与复位
     // ========================================================
 
+    // 板载时钟只经过一组输入缓冲，再同时送入两个时钟 IP。
+    // 两个 IP 的输入均设置为 No_buffer，避免重复占用 E3 引脚。
+    wire board_clk_input;
+    wire board_clk;
+    IBUF u_board_clk_ibuf (.I(CLK100MHZ), .O(board_clk_input));
+    BUFG u_board_clk_bufg (.I(board_clk_input), .O(board_clk));
+
     wire sys_clk;                 // 50 MHz 系统时钟
     wire sys_reset;               // 高电平有效系统复位
     wire clock_locked;            // 时钟 IP 锁定状态
 
     clock_reset u_clock_reset (
-        .CLK100MHZ  (CLK100MHZ),
+        .CLK100MHZ  (board_clk),
         .reset_btn  (BTNC),
 
         .sys_clk    (sys_clk),
@@ -140,7 +164,7 @@ module system_top #(
         else loader_active_d<=loader_active;
     end
     wire loader_transition = loader_active ^ loader_active_d;
-    wire bus_reset = sys_reset || loader_transition;
+    wire bus_reset = sys_reset; // 切换加载模式时排空在途事务，不复位 AXI
     wire cpu_reset = sys_reset || loader_active || loader_transition;
     wire loader_serial_out, app_serial_out;
 
@@ -205,7 +229,9 @@ module system_top #(
     wire [31:0] cpu_commit_pc;
     wire [31:0] cpu_commit_instr;
 
+    wire cpu_icache_invalidate;
     cpu_core u_cpu_core (
+        .icache_invalidate(cpu_icache_invalidate),
         .clk            (sys_clk),
         .reset          (cpu_reset),
 
@@ -271,15 +297,709 @@ module system_top #(
     assign bus_req_write=loader_active ? loader_req_write : cpu_req_write;
     assign bus_req_wdata=loader_active ? loader_req_wdata : cpu_req_wdata;
     assign bus_req_wstrb=loader_active ? loader_req_wstrb : cpu_req_wstrb;
-    assign bus_rsp_ready=loader_active ? loader_rsp_ready : cpu_rsp_ready;
+    reg bus_owner_loader;
+    always @(posedge sys_clk) begin
+        if(sys_reset) bus_owner_loader<=0;
+        else if(bus_req_valid && bus_req_ready) bus_owner_loader<=loader_active;
+    end
+    // 切换模式后排空旧主机响应，不能误交给新主机。
+    assign bus_rsp_ready=bus_owner_loader ? (!loader_active || loader_rsp_ready)
+                                           : (loader_active || cpu_rsp_ready);
     assign cpu_req_ready=!loader_active && bus_req_ready;
-    assign cpu_rsp_valid=!loader_active && bus_rsp_valid;
+    assign cpu_rsp_valid=!loader_active && !bus_owner_loader && bus_rsp_valid;
     assign cpu_rsp_rdata=bus_rsp_rdata;
     assign cpu_rsp_error=bus_rsp_error;
     assign loader_req_ready=loader_active && bus_req_ready;
-    assign loader_rsp_valid=loader_active && bus_rsp_valid;
+    assign loader_rsp_valid=loader_active && bus_owner_loader && bus_rsp_valid;
     assign loader_rsp_rdata=bus_rsp_rdata;
     assign loader_rsp_error=bus_rsp_error;
+
+    // ========================================================
+    // AXI 外设主机与 DDR 路由：CPU 取指仍直连 BRAM。
+    // 原有寄存器地址不变；所有数据访问先经过单拍 AXI Master。
+    // ========================================================
+    wire local_req_valid,local_req_ready,local_req_write;
+    wire [31:0] local_req_addr,local_req_wdata;
+    wire [3:0] local_req_wstrb;
+    wire local_rsp_valid,local_rsp_ready,local_rsp_error;
+    wire [31:0] local_rsp_rdata;
+    wire pixel_clk,ddr_ref_clk,ddr_clock_locked,ddr_calibrated;
+    wire pixel_reset,ddr_cpu_reset,ddr_pixel_reset;
+    wire ddr_reset_request=sys_reset || !ddr_clock_locked;
+    (* ASYNC_REG="TRUE" *) reg [1:0] ddr_ready_sync;
+    always @(posedge sys_clk) begin
+        if(sys_reset) ddr_ready_sync<=0;
+        else ddr_ready_sync<={ddr_ready_sync[0],ddr_calibrated};
+    end
+    reset_release pixel_reset_sync(.clk(pixel_clk),.reset_request(ddr_reset_request),.reset(pixel_reset));
+    reset_release cpu_axi_reset_sync(.clk(sys_clk),.reset_request(ddr_reset_request),.reset(ddr_cpu_reset));
+    assign ddr_pixel_reset=pixel_reset;
+    wire ddr_awid;
+    wire [31:0] ddr_awaddr;
+    wire [7:0] ddr_awlen;
+    wire [2:0] ddr_awsize;
+    wire [1:0] ddr_awburst;
+    wire ddr_awlock;
+    wire [3:0] ddr_awcache;
+    wire [2:0] ddr_awprot;
+    wire [3:0] ddr_awqos;
+    wire ddr_awvalid;
+    wire ddr_awready;
+    wire [63:0] ddr_wdata;
+    wire [7:0] ddr_wstrb;
+    wire ddr_wlast;
+    wire ddr_wvalid;
+    wire ddr_wready;
+    wire ddr_bid;
+    assign ddr_bid=0;
+    wire [1:0] ddr_bresp;
+    wire ddr_bvalid;
+    wire ddr_bready;
+    wire ddr_arid;
+    wire [31:0] ddr_araddr;
+    wire [7:0] ddr_arlen;
+    wire [2:0] ddr_arsize;
+    wire [1:0] ddr_arburst;
+    wire ddr_arlock;
+    wire [3:0] ddr_arcache;
+    wire [2:0] ddr_arprot;
+    wire [3:0] ddr_arqos;
+    wire ddr_arvalid;
+    wire ddr_arready;
+    wire ddr_rid;
+    assign ddr_rid=0;
+    wire [63:0] ddr_rdata;
+    wire [1:0] ddr_rresp;
+    wire ddr_rlast;
+    wire ddr_rvalid;
+    wire ddr_rready;
+    wire scan_awid;
+    wire [31:0] scan_awaddr;
+    wire [7:0] scan_awlen;
+    wire [2:0] scan_awsize;
+    wire [1:0] scan_awburst;
+    wire scan_awlock;
+    wire [3:0] scan_awcache;
+    wire [2:0] scan_awprot;
+    wire [3:0] scan_awqos;
+    wire scan_awvalid;
+    wire scan_awready;
+    wire [63:0] scan_wdata;
+    wire [7:0] scan_wstrb;
+    wire scan_wlast;
+    wire scan_wvalid;
+    wire scan_wready;
+    wire scan_bid;
+    assign scan_bid=0;
+    wire [1:0] scan_bresp;
+    wire scan_bvalid;
+    wire scan_bready;
+    wire scan_arid;
+    wire [31:0] scan_araddr;
+    wire [7:0] scan_arlen;
+    wire [2:0] scan_arsize;
+    wire [1:0] scan_arburst;
+    wire scan_arlock;
+    wire [3:0] scan_arcache;
+    wire [2:0] scan_arprot;
+    wire [3:0] scan_arqos;
+    wire scan_arvalid;
+    wire scan_arready;
+    wire scan_rid;
+    assign scan_rid=0;
+    wire [63:0] scan_rdata;
+    wire [1:0] scan_rresp;
+    wire scan_rlast;
+    wire scan_rvalid;
+    wire scan_rready;
+    // ========================================================
+    // DDR Cache：低 112 MiB 可缓存，高 16 MiB 保留给显存/共享缓冲。
+    // 两个 4 KiB Cache 共 8 KiB 数据；读 miss 使用四拍 AXI64。
+    // ========================================================
+    wire uncached_req_valid,uncached_req_ready,uncached_req_write,uncached_rsp_valid,uncached_rsp_ready,uncached_rsp_error;
+    wire [31:0] uncached_req_addr,uncached_req_wdata,uncached_rsp_rdata;
+    wire [3:0] uncached_req_wstrb;
+    wire dc_req_valid,dc_req_ready,dc_req_write,dc_rsp_valid,dc_rsp_ready,dc_rsp_error;
+    wire [31:0] dc_req_addr,dc_req_wdata,dc_rsp_rdata;
+    wire [3:0] dc_req_wstrb;
+
+    wire d_cache_enabled,i_cache_enabled,d_invalidate,i_invalidate,d_busy,i_busy;
+    wire [31:0] d_hits,d_misses,i_hits,i_misses;
+    wire raw_awid;
+    wire [31:0] raw_awaddr;
+    wire [7:0] raw_awlen;
+    wire [2:0] raw_awsize;
+    wire [1:0] raw_awburst;
+    wire raw_awlock;
+    wire [3:0] raw_awcache;
+    wire [2:0] raw_awprot;
+    wire [3:0] raw_awqos;
+    wire raw_awvalid;
+    wire raw_awready;
+    wire [63:0] raw_wdata;
+    wire [7:0] raw_wstrb;
+    wire raw_wlast;
+    wire raw_wvalid;
+    wire raw_wready;
+    wire raw_bid;
+    wire [1:0] raw_bresp;
+    wire raw_bvalid;
+    wire raw_bready;
+    wire raw_arid;
+    wire [31:0] raw_araddr;
+    wire [7:0] raw_arlen;
+    wire [2:0] raw_arsize;
+    wire [1:0] raw_arburst;
+    wire raw_arlock;
+    wire [3:0] raw_arcache;
+    wire [2:0] raw_arprot;
+    wire [3:0] raw_arqos;
+    wire raw_arvalid;
+    wire raw_arready;
+    wire raw_rid;
+    wire [63:0] raw_rdata;
+    wire [1:0] raw_rresp;
+    wire raw_rlast;
+    wire raw_rvalid;
+    wire raw_rready;
+    wire dc_axi_awid;
+    wire [31:0] dc_axi_awaddr;
+    wire [7:0] dc_axi_awlen;
+    wire [2:0] dc_axi_awsize;
+    wire [1:0] dc_axi_awburst;
+    wire dc_axi_awlock;
+    wire [3:0] dc_axi_awcache;
+    wire [2:0] dc_axi_awprot;
+    wire [3:0] dc_axi_awqos;
+    wire dc_axi_awvalid;
+    wire dc_axi_awready;
+    wire [63:0] dc_axi_wdata;
+    wire [7:0] dc_axi_wstrb;
+    wire dc_axi_wlast;
+    wire dc_axi_wvalid;
+    wire dc_axi_wready;
+    wire dc_axi_bid;
+    wire [1:0] dc_axi_bresp;
+    wire dc_axi_bvalid;
+    wire dc_axi_bready;
+    wire dc_axi_arid;
+    wire [31:0] dc_axi_araddr;
+    wire [7:0] dc_axi_arlen;
+    wire [2:0] dc_axi_arsize;
+    wire [1:0] dc_axi_arburst;
+    wire dc_axi_arlock;
+    wire [3:0] dc_axi_arcache;
+    wire [2:0] dc_axi_arprot;
+    wire [3:0] dc_axi_arqos;
+    wire dc_axi_arvalid;
+    wire dc_axi_arready;
+    wire dc_axi_rid;
+    wire [63:0] dc_axi_rdata;
+    wire [1:0] dc_axi_rresp;
+    wire dc_axi_rlast;
+    wire dc_axi_rvalid;
+    wire dc_axi_rready;
+    wire ic_axi_awid;
+    wire [31:0] ic_axi_awaddr;
+    wire [7:0] ic_axi_awlen;
+    wire [2:0] ic_axi_awsize;
+    wire [1:0] ic_axi_awburst;
+    wire ic_axi_awlock;
+    wire [3:0] ic_axi_awcache;
+    wire [2:0] ic_axi_awprot;
+    wire [3:0] ic_axi_awqos;
+    wire ic_axi_awvalid;
+    wire ic_axi_awready;
+    wire [63:0] ic_axi_wdata;
+    wire [7:0] ic_axi_wstrb;
+    wire ic_axi_wlast;
+    wire ic_axi_wvalid;
+    wire ic_axi_wready;
+    wire ic_axi_bid;
+    wire [1:0] ic_axi_bresp;
+    wire ic_axi_bvalid;
+    wire ic_axi_bready;
+    wire ic_axi_arid;
+    wire [31:0] ic_axi_araddr;
+    wire [7:0] ic_axi_arlen;
+    wire [2:0] ic_axi_arsize;
+    wire [1:0] ic_axi_arburst;
+    wire ic_axi_arlock;
+    wire [3:0] ic_axi_arcache;
+    wire [2:0] ic_axi_arprot;
+    wire [3:0] ic_axi_arqos;
+    wire ic_axi_arvalid;
+    wire ic_axi_arready;
+    wire ic_axi_rid;
+    wire [63:0] ic_axi_rdata;
+    wire [1:0] ic_axi_rresp;
+    wire ic_axi_rlast;
+    wire ic_axi_rvalid;
+    wire ic_axi_rready;
+    cached_data_port u_cached_data_port(.clk(sys_clk),.reset(sys_reset),.ddr_ready(ddr_ready_sync[1]),
+.req_valid(bus_req_valid),
+.req_ready(bus_req_ready),
+.req_addr(bus_req_addr),
+.req_write(bus_req_write),
+.req_wdata(bus_req_wdata),
+.req_wstrb(bus_req_wstrb),
+.rsp_valid(bus_rsp_valid),
+.rsp_ready(bus_rsp_ready),
+.rsp_rdata(bus_rsp_rdata),
+.rsp_error(bus_rsp_error),
+.cache_req_valid(dc_req_valid),
+.cache_req_ready(dc_req_ready),
+.cache_req_addr(dc_req_addr),
+.cache_req_write(dc_req_write),
+.cache_req_wdata(dc_req_wdata),
+.cache_req_wstrb(dc_req_wstrb),
+.cache_rsp_valid(dc_rsp_valid),
+.cache_rsp_ready(dc_rsp_ready),
+.cache_rsp_rdata(dc_rsp_rdata),
+.cache_rsp_error(dc_rsp_error),
+.bypass_req_valid(uncached_req_valid),
+.bypass_req_ready(uncached_req_ready),
+.bypass_req_addr(uncached_req_addr),
+.bypass_req_write(uncached_req_write),
+.bypass_req_wdata(uncached_req_wdata),
+.bypass_req_wstrb(uncached_req_wstrb),
+.bypass_rsp_valid(uncached_rsp_valid),
+.bypass_rsp_ready(uncached_rsp_ready),
+.bypass_rsp_rdata(uncached_rsp_rdata),
+.bypass_rsp_error(uncached_rsp_error),
+        .d_enabled(d_cache_enabled),.i_enabled(i_cache_enabled),.d_invalidate(d_invalidate),.i_invalidate(i_invalidate),
+        .d_busy(d_busy),.i_busy(i_busy),.d_hits(d_hits),.d_misses(d_misses),.i_hits(i_hits),.i_misses(i_misses));
+    ddr_cache u_dcache(.clk(sys_clk),.reset(sys_reset),.invalidate(d_invalidate || loader_transition || !ddr_ready_sync[1]),
+        .enabled(d_cache_enabled),.hit_count(d_hits),.miss_count(d_misses),.busy(d_busy),
+.req_valid(dc_req_valid),
+.req_ready(dc_req_ready),
+.req_addr(dc_req_addr),
+.req_write(dc_req_write),
+.req_wdata(dc_req_wdata),
+.req_wstrb(dc_req_wstrb),
+.rsp_valid(dc_rsp_valid),
+.rsp_ready(dc_rsp_ready),
+.rsp_rdata(dc_rsp_rdata),
+.rsp_error(dc_rsp_error),
+        .m_awid(dc_axi_awid),
+        .m_awaddr(dc_axi_awaddr),
+        .m_awlen(dc_axi_awlen),
+        .m_awsize(dc_axi_awsize),
+        .m_awburst(dc_axi_awburst),
+        .m_awlock(dc_axi_awlock),
+        .m_awcache(dc_axi_awcache),
+        .m_awprot(dc_axi_awprot),
+        .m_awqos(dc_axi_awqos),
+        .m_awvalid(dc_axi_awvalid),
+        .m_awready(dc_axi_awready),
+        .m_wdata(dc_axi_wdata),
+        .m_wstrb(dc_axi_wstrb),
+        .m_wlast(dc_axi_wlast),
+        .m_wvalid(dc_axi_wvalid),
+        .m_wready(dc_axi_wready),
+        .m_bid(dc_axi_bid),
+        .m_bresp(dc_axi_bresp),
+        .m_bvalid(dc_axi_bvalid),
+        .m_bready(dc_axi_bready),
+        .m_arid(dc_axi_arid),
+        .m_araddr(dc_axi_araddr),
+        .m_arlen(dc_axi_arlen),
+        .m_arsize(dc_axi_arsize),
+        .m_arburst(dc_axi_arburst),
+        .m_arlock(dc_axi_arlock),
+        .m_arcache(dc_axi_arcache),
+        .m_arprot(dc_axi_arprot),
+        .m_arqos(dc_axi_arqos),
+        .m_arvalid(dc_axi_arvalid),
+        .m_arready(dc_axi_arready),
+        .m_rid(dc_axi_rid),
+        .m_rdata(dc_axi_rdata),
+        .m_rresp(dc_axi_rresp),
+        .m_rlast(dc_axi_rlast),
+        .m_rvalid(dc_axi_rvalid),
+        .m_rready(dc_axi_rready));
+    wire bram_if_req_valid,bram_if_req_ready,bram_if_rsp_valid,bram_if_rsp_ready,bram_if_rsp_error;
+    wire [31:0] bram_if_req_addr,bram_if_rsp_rdata;
+    wire ic_req_valid,ic_req_ready,ic_rsp_valid,ic_rsp_ready,ic_rsp_error;
+    wire [31:0] ic_req_addr,ic_rsp_rdata;
+    cached_fetch_port u_cached_fetch_port(.clk(sys_clk),.reset(sys_reset),.cancel(cpu_reset),
+        .ddr_ready(ddr_ready_sync[1]),.req_valid(if_req_valid),.req_ready(if_req_ready),.req_addr(if_req_addr),
+        .rsp_valid(if_rsp_valid),.rsp_ready(if_rsp_ready),.rsp_rdata(if_rsp_rdata),.rsp_error(if_rsp_error),
+        .bram_req_valid(bram_if_req_valid),.bram_req_ready(bram_if_req_ready),.bram_req_addr(bram_if_req_addr),
+        .bram_rsp_valid(bram_if_rsp_valid),.bram_rsp_ready(bram_if_rsp_ready),.bram_rsp_rdata(bram_if_rsp_rdata),.bram_rsp_error(bram_if_rsp_error),
+        .cache_req_valid(ic_req_valid),.cache_req_ready(ic_req_ready),.cache_req_addr(ic_req_addr),
+        .cache_rsp_valid(ic_rsp_valid),.cache_rsp_ready(ic_rsp_ready),.cache_rsp_rdata(ic_rsp_rdata),.cache_rsp_error(ic_rsp_error));
+    ddr_cache #(.READ_ONLY(1)) u_icache(.clk(sys_clk),.reset(sys_reset),
+        .invalidate(i_invalidate || loader_transition || cpu_icache_invalidate || !ddr_ready_sync[1]),.enabled(i_cache_enabled),
+        .hit_count(i_hits),.miss_count(i_misses),.busy(i_busy),
+        .req_valid(ic_req_valid),.req_ready(ic_req_ready),.req_addr(ic_req_addr),
+        .req_write(1'b0),.req_wdata(32'b0),.req_wstrb(4'b0),
+        .rsp_valid(ic_rsp_valid),.rsp_ready(ic_rsp_ready),.rsp_rdata(ic_rsp_rdata),.rsp_error(ic_rsp_error),
+        .m_awid(ic_axi_awid),
+        .m_awaddr(ic_axi_awaddr),
+        .m_awlen(ic_axi_awlen),
+        .m_awsize(ic_axi_awsize),
+        .m_awburst(ic_axi_awburst),
+        .m_awlock(ic_axi_awlock),
+        .m_awcache(ic_axi_awcache),
+        .m_awprot(ic_axi_awprot),
+        .m_awqos(ic_axi_awqos),
+        .m_awvalid(ic_axi_awvalid),
+        .m_awready(ic_axi_awready),
+        .m_wdata(ic_axi_wdata),
+        .m_wstrb(ic_axi_wstrb),
+        .m_wlast(ic_axi_wlast),
+        .m_wvalid(ic_axi_wvalid),
+        .m_wready(ic_axi_wready),
+        .m_bid(ic_axi_bid),
+        .m_bresp(ic_axi_bresp),
+        .m_bvalid(ic_axi_bvalid),
+        .m_bready(ic_axi_bready),
+        .m_arid(ic_axi_arid),
+        .m_araddr(ic_axi_araddr),
+        .m_arlen(ic_axi_arlen),
+        .m_arsize(ic_axi_arsize),
+        .m_arburst(ic_axi_arburst),
+        .m_arlock(ic_axi_arlock),
+        .m_arcache(ic_axi_arcache),
+        .m_arprot(ic_axi_arprot),
+        .m_arqos(ic_axi_arqos),
+        .m_arvalid(ic_axi_arvalid),
+        .m_arready(ic_axi_arready),
+        .m_rid(ic_axi_rid),
+        .m_rdata(ic_axi_rdata),
+        .m_rresp(ic_axi_rresp),
+        .m_rlast(ic_axi_rlast),
+        .m_rvalid(ic_axi_rvalid),
+        .m_rready(ic_axi_rready));
+    cache_axi_arbiter u_cache_axi_arbiter(.clk(sys_clk),.reset(sys_reset),
+        .s0_awid(raw_awid),
+        .s0_awaddr(raw_awaddr),
+        .s0_awlen(raw_awlen),
+        .s0_awsize(raw_awsize),
+        .s0_awburst(raw_awburst),
+        .s0_awlock(raw_awlock),
+        .s0_awcache(raw_awcache),
+        .s0_awprot(raw_awprot),
+        .s0_awqos(raw_awqos),
+        .s0_awvalid(raw_awvalid),
+        .s0_awready(raw_awready),
+        .s0_wdata(raw_wdata),
+        .s0_wstrb(raw_wstrb),
+        .s0_wlast(raw_wlast),
+        .s0_wvalid(raw_wvalid),
+        .s0_wready(raw_wready),
+        .s0_bid(raw_bid),
+        .s0_bresp(raw_bresp),
+        .s0_bvalid(raw_bvalid),
+        .s0_bready(raw_bready),
+        .s0_arid(raw_arid),
+        .s0_araddr(raw_araddr),
+        .s0_arlen(raw_arlen),
+        .s0_arsize(raw_arsize),
+        .s0_arburst(raw_arburst),
+        .s0_arlock(raw_arlock),
+        .s0_arcache(raw_arcache),
+        .s0_arprot(raw_arprot),
+        .s0_arqos(raw_arqos),
+        .s0_arvalid(raw_arvalid),
+        .s0_arready(raw_arready),
+        .s0_rid(raw_rid),
+        .s0_rdata(raw_rdata),
+        .s0_rresp(raw_rresp),
+        .s0_rlast(raw_rlast),
+        .s0_rvalid(raw_rvalid),
+        .s0_rready(raw_rready),
+        .s1_awid(dc_axi_awid),
+        .s1_awaddr(dc_axi_awaddr),
+        .s1_awlen(dc_axi_awlen),
+        .s1_awsize(dc_axi_awsize),
+        .s1_awburst(dc_axi_awburst),
+        .s1_awlock(dc_axi_awlock),
+        .s1_awcache(dc_axi_awcache),
+        .s1_awprot(dc_axi_awprot),
+        .s1_awqos(dc_axi_awqos),
+        .s1_awvalid(dc_axi_awvalid),
+        .s1_awready(dc_axi_awready),
+        .s1_wdata(dc_axi_wdata),
+        .s1_wstrb(dc_axi_wstrb),
+        .s1_wlast(dc_axi_wlast),
+        .s1_wvalid(dc_axi_wvalid),
+        .s1_wready(dc_axi_wready),
+        .s1_bid(dc_axi_bid),
+        .s1_bresp(dc_axi_bresp),
+        .s1_bvalid(dc_axi_bvalid),
+        .s1_bready(dc_axi_bready),
+        .s1_arid(dc_axi_arid),
+        .s1_araddr(dc_axi_araddr),
+        .s1_arlen(dc_axi_arlen),
+        .s1_arsize(dc_axi_arsize),
+        .s1_arburst(dc_axi_arburst),
+        .s1_arlock(dc_axi_arlock),
+        .s1_arcache(dc_axi_arcache),
+        .s1_arprot(dc_axi_arprot),
+        .s1_arqos(dc_axi_arqos),
+        .s1_arvalid(dc_axi_arvalid),
+        .s1_arready(dc_axi_arready),
+        .s1_rid(dc_axi_rid),
+        .s1_rdata(dc_axi_rdata),
+        .s1_rresp(dc_axi_rresp),
+        .s1_rlast(dc_axi_rlast),
+        .s1_rvalid(dc_axi_rvalid),
+        .s1_rready(dc_axi_rready),
+        .s2_awid(ic_axi_awid),
+        .s2_awaddr(ic_axi_awaddr),
+        .s2_awlen(ic_axi_awlen),
+        .s2_awsize(ic_axi_awsize),
+        .s2_awburst(ic_axi_awburst),
+        .s2_awlock(ic_axi_awlock),
+        .s2_awcache(ic_axi_awcache),
+        .s2_awprot(ic_axi_awprot),
+        .s2_awqos(ic_axi_awqos),
+        .s2_awvalid(ic_axi_awvalid),
+        .s2_awready(ic_axi_awready),
+        .s2_wdata(ic_axi_wdata),
+        .s2_wstrb(ic_axi_wstrb),
+        .s2_wlast(ic_axi_wlast),
+        .s2_wvalid(ic_axi_wvalid),
+        .s2_wready(ic_axi_wready),
+        .s2_bid(ic_axi_bid),
+        .s2_bresp(ic_axi_bresp),
+        .s2_bvalid(ic_axi_bvalid),
+        .s2_bready(ic_axi_bready),
+        .s2_arid(ic_axi_arid),
+        .s2_araddr(ic_axi_araddr),
+        .s2_arlen(ic_axi_arlen),
+        .s2_arsize(ic_axi_arsize),
+        .s2_arburst(ic_axi_arburst),
+        .s2_arlock(ic_axi_arlock),
+        .s2_arcache(ic_axi_arcache),
+        .s2_arprot(ic_axi_arprot),
+        .s2_arqos(ic_axi_arqos),
+        .s2_arvalid(ic_axi_arvalid),
+        .s2_arready(ic_axi_arready),
+        .s2_rid(ic_axi_rid),
+        .s2_rdata(ic_axi_rdata),
+        .s2_rresp(ic_axi_rresp),
+        .s2_rlast(ic_axi_rlast),
+        .s2_rvalid(ic_axi_rvalid),
+        .s2_rready(ic_axi_rready),
+        .m_awid(ddr_awid),
+        .m_awaddr(ddr_awaddr),
+        .m_awlen(ddr_awlen),
+        .m_awsize(ddr_awsize),
+        .m_awburst(ddr_awburst),
+        .m_awlock(ddr_awlock),
+        .m_awcache(ddr_awcache),
+        .m_awprot(ddr_awprot),
+        .m_awqos(ddr_awqos),
+        .m_awvalid(ddr_awvalid),
+        .m_awready(ddr_awready),
+        .m_wdata(ddr_wdata),
+        .m_wstrb(ddr_wstrb),
+        .m_wlast(ddr_wlast),
+        .m_wvalid(ddr_wvalid),
+        .m_wready(ddr_wready),
+        .m_bid(ddr_bid),
+        .m_bresp(ddr_bresp),
+        .m_bvalid(ddr_bvalid),
+        .m_bready(ddr_bready),
+        .m_arid(ddr_arid),
+        .m_araddr(ddr_araddr),
+        .m_arlen(ddr_arlen),
+        .m_arsize(ddr_arsize),
+        .m_arburst(ddr_arburst),
+        .m_arlock(ddr_arlock),
+        .m_arcache(ddr_arcache),
+        .m_arprot(ddr_arprot),
+        .m_arqos(ddr_arqos),
+        .m_arvalid(ddr_arvalid),
+        .m_arready(ddr_arready),
+        .m_rid(ddr_rid),
+        .m_rdata(ddr_rdata),
+        .m_rresp(ddr_rresp),
+        .m_rlast(ddr_rlast),
+        .m_rvalid(ddr_rvalid),
+        .m_rready(ddr_rready));
+    soc_axi_bridge u_soc_axi_bridge(.clk(sys_clk),.reset(bus_reset),.ddr_ready(ddr_ready_sync[1]),
+        .req_valid(uncached_req_valid),.req_ready(uncached_req_ready),.req_addr(uncached_req_addr),
+        .req_write(uncached_req_write),.req_wdata(uncached_req_wdata),.req_wstrb(uncached_req_wstrb),
+        .rsp_valid(uncached_rsp_valid),.rsp_ready(uncached_rsp_ready),.rsp_rdata(uncached_rsp_rdata),.rsp_error(uncached_rsp_error),
+        .local_req_valid(local_req_valid),.local_req_ready(local_req_ready),.local_req_addr(local_req_addr),
+        .local_req_write(local_req_write),.local_req_wdata(local_req_wdata),.local_req_wstrb(local_req_wstrb),
+        .local_rsp_valid(local_rsp_valid),.local_rsp_ready(local_rsp_ready),
+        .local_rsp_rdata(local_rsp_rdata),.local_rsp_error(local_rsp_error),
+        .ddr_awid(raw_awid),
+        .ddr_awaddr(raw_awaddr),
+        .ddr_awlen(raw_awlen),
+        .ddr_awsize(raw_awsize),
+        .ddr_awburst(raw_awburst),
+        .ddr_awlock(raw_awlock),
+        .ddr_awcache(raw_awcache),
+        .ddr_awprot(raw_awprot),
+        .ddr_awqos(raw_awqos),
+        .ddr_awvalid(raw_awvalid),
+        .ddr_awready(raw_awready),
+        .ddr_wdata(raw_wdata),
+        .ddr_wstrb(raw_wstrb),
+        .ddr_wlast(raw_wlast),
+        .ddr_wvalid(raw_wvalid),
+        .ddr_wready(raw_wready),
+        .ddr_bid(raw_bid),
+        .ddr_bresp(raw_bresp),
+        .ddr_bvalid(raw_bvalid),
+        .ddr_bready(raw_bready),
+        .ddr_arid(raw_arid),
+        .ddr_araddr(raw_araddr),
+        .ddr_arlen(raw_arlen),
+        .ddr_arsize(raw_arsize),
+        .ddr_arburst(raw_arburst),
+        .ddr_arlock(raw_arlock),
+        .ddr_arcache(raw_arcache),
+        .ddr_arprot(raw_arprot),
+        .ddr_arqos(raw_arqos),
+        .ddr_arvalid(raw_arvalid),
+        .ddr_arready(raw_arready),
+        .ddr_rid(raw_rid),
+        .ddr_rdata(raw_rdata),
+        .ddr_rresp(raw_rresp),
+        .ddr_rlast(raw_rlast),
+        .ddr_rvalid(raw_rvalid),
+        .ddr_rready(raw_rready));
+    generate if(ENABLE_DDR) begin: g_ddr
+        clk_wiz_ddr clocks(.clk_in1(board_clk),.clk_out1(ddr_ref_clk),
+                           .clk_out2(pixel_clk),.locked(ddr_clock_locked));
+        ddr_fabric_wrapper fabric(.cpu_clk(sys_clk),.scan_clk(pixel_clk),.ref_clk(ddr_ref_clk),
+            .resetn(!ddr_reset_request),.cpu_resetn(!ddr_cpu_reset),
+            .scan_resetn(!ddr_pixel_reset),.ready(ddr_calibrated),
+        .CPU_AXI_awid({3'b0,ddr_awid}),
+        .CPU_AXI_awaddr(ddr_awaddr),
+        .CPU_AXI_awlen(ddr_awlen),
+        .CPU_AXI_awsize(ddr_awsize),
+        .CPU_AXI_awburst(ddr_awburst),
+        .CPU_AXI_awlock(ddr_awlock),
+        .CPU_AXI_awcache(ddr_awcache),
+        .CPU_AXI_awprot(ddr_awprot),
+        .CPU_AXI_awqos(ddr_awqos),
+        .CPU_AXI_awvalid(ddr_awvalid),
+        .CPU_AXI_awready(ddr_awready),
+        .CPU_AXI_wdata(ddr_wdata),
+        .CPU_AXI_wstrb(ddr_wstrb),
+        .CPU_AXI_wlast(ddr_wlast),
+        .CPU_AXI_wvalid(ddr_wvalid),
+        .CPU_AXI_wready(ddr_wready),
+        .CPU_AXI_bid(),
+        .CPU_AXI_bresp(ddr_bresp),
+        .CPU_AXI_bvalid(ddr_bvalid),
+        .CPU_AXI_bready(ddr_bready),
+        .CPU_AXI_arid({3'b0,ddr_arid}),
+        .CPU_AXI_araddr(ddr_araddr),
+        .CPU_AXI_arlen(ddr_arlen),
+        .CPU_AXI_arsize(ddr_arsize),
+        .CPU_AXI_arburst(ddr_arburst),
+        .CPU_AXI_arlock(ddr_arlock),
+        .CPU_AXI_arcache(ddr_arcache),
+        .CPU_AXI_arprot(ddr_arprot),
+        .CPU_AXI_arqos(ddr_arqos),
+        .CPU_AXI_arvalid(ddr_arvalid),
+        .CPU_AXI_arready(ddr_arready),
+        .CPU_AXI_rid(),
+        .CPU_AXI_rdata(ddr_rdata),
+        .CPU_AXI_rresp(ddr_rresp),
+        .CPU_AXI_rlast(ddr_rlast),
+        .CPU_AXI_rvalid(ddr_rvalid),
+        .CPU_AXI_rready(ddr_rready),
+        .SCAN_AXI_awid({3'b0,scan_awid}),
+        .SCAN_AXI_awaddr(scan_awaddr),
+        .SCAN_AXI_awlen(scan_awlen),
+        .SCAN_AXI_awsize(scan_awsize),
+        .SCAN_AXI_awburst(scan_awburst),
+        .SCAN_AXI_awlock(scan_awlock),
+        .SCAN_AXI_awcache(scan_awcache),
+        .SCAN_AXI_awprot(scan_awprot),
+        .SCAN_AXI_awqos(scan_awqos),
+        .SCAN_AXI_awvalid(scan_awvalid),
+        .SCAN_AXI_awready(scan_awready),
+        .SCAN_AXI_wdata(scan_wdata),
+        .SCAN_AXI_wstrb(scan_wstrb),
+        .SCAN_AXI_wlast(scan_wlast),
+        .SCAN_AXI_wvalid(scan_wvalid),
+        .SCAN_AXI_wready(scan_wready),
+        .SCAN_AXI_bid(),
+        .SCAN_AXI_bresp(scan_bresp),
+        .SCAN_AXI_bvalid(scan_bvalid),
+        .SCAN_AXI_bready(scan_bready),
+        .SCAN_AXI_arid({3'b0,scan_arid}),
+        .SCAN_AXI_araddr(scan_araddr),
+        .SCAN_AXI_arlen(scan_arlen),
+        .SCAN_AXI_arsize(scan_arsize),
+        .SCAN_AXI_arburst(scan_arburst),
+        .SCAN_AXI_arlock(scan_arlock),
+        .SCAN_AXI_arcache(scan_arcache),
+        .SCAN_AXI_arprot(scan_arprot),
+        .SCAN_AXI_arqos(scan_arqos),
+        .SCAN_AXI_arvalid(scan_arvalid),
+        .SCAN_AXI_arready(scan_arready),
+        .SCAN_AXI_rid(),
+        .SCAN_AXI_rdata(scan_rdata),
+        .SCAN_AXI_rresp(scan_rresp),
+        .SCAN_AXI_rlast(scan_rlast),
+        .SCAN_AXI_rvalid(scan_rvalid),
+        .SCAN_AXI_rready(scan_rready),
+            .CPU_AXI_arregion(4'b0),.CPU_AXI_awregion(4'b0),
+            .SCAN_AXI_arregion(4'b0),.SCAN_AXI_awregion(4'b0),
+            .DDR2_0_addr(DDR2_addr),
+            .DDR2_0_ba(DDR2_ba),
+            .DDR2_0_cas_n(DDR2_cas_n),
+            .DDR2_0_ck_n(DDR2_ck_n),
+            .DDR2_0_ck_p(DDR2_ck_p),
+            .DDR2_0_cke(DDR2_cke),
+            .DDR2_0_cs_n(DDR2_cs_n),
+            .DDR2_0_dm(DDR2_dm),
+            .DDR2_0_dq(DDR2_dq),
+            .DDR2_0_dqs_n(DDR2_dqs_n),
+            .DDR2_0_dqs_p(DDR2_dqs_p),
+            .DDR2_0_odt(DDR2_odt),
+            .DDR2_0_ras_n(DDR2_ras_n),
+            .DDR2_0_we_n(DDR2_we_n));
+    end else begin: g_no_ddr
+        // 单元/原系统仿真不模拟模拟 PHY；DDR 窗口明确返回错误。
+        assign pixel_clk=sys_clk; assign ddr_ref_clk=1'b0;
+        assign ddr_clock_locked=1'b1; assign ddr_calibrated=1'b0;
+
+        assign ddr_bresp=0;
+        assign ddr_awready=0;
+        assign ddr_rlast=0;
+        assign ddr_rresp=0;
+        assign ddr_arready=0;
+        assign ddr_bvalid=0;
+        assign ddr_wready=0;
+
+        assign ddr_rvalid=0;
+        assign ddr_rdata=0;
+
+        assign scan_bresp=0;
+        assign scan_awready=0;
+        assign scan_rlast=0;
+        assign scan_rresp=0;
+        assign scan_arready=0;
+        assign scan_bvalid=0;
+        assign scan_wready=0;
+
+        assign scan_rvalid=0;
+        assign scan_rdata=0;
+        assign DDR2_addr=13'b0;
+        assign DDR2_ba=3'b0;
+        assign DDR2_cas_n=1'b0;
+        assign DDR2_ck_n=1'b0;
+        assign DDR2_ck_p=1'b0;
+        assign DDR2_cke=1'b0;
+        assign DDR2_cs_n=1'b0;
+        assign DDR2_dm=2'b0;
+        assign DDR2_odt=1'b0;
+        assign DDR2_ras_n=1'b0;
+        assign DDR2_we_n=1'b0;
+    end endgenerate
 
     soc_interconnect #(
         .SLAVE_ENABLE (9'b111111111)
@@ -288,17 +1008,17 @@ module system_top #(
         .reset         (bus_reset),
         .loader_write_enable(loader_active),
 
-        .cpu_req_valid (bus_req_valid),
-        .cpu_req_ready (bus_req_ready),
-        .cpu_req_addr  (bus_req_addr),
-        .cpu_req_write (bus_req_write),
-        .cpu_req_wdata (bus_req_wdata),
-        .cpu_req_wstrb (bus_req_wstrb),
+        .cpu_req_valid (local_req_valid),
+        .cpu_req_ready (local_req_ready),
+        .cpu_req_addr  (local_req_addr),
+        .cpu_req_write (local_req_write),
+        .cpu_req_wdata (local_req_wdata),
+        .cpu_req_wstrb (local_req_wstrb),
 
-        .cpu_rsp_valid (bus_rsp_valid),
-        .cpu_rsp_ready (bus_rsp_ready),
-        .cpu_rsp_rdata (bus_rsp_rdata),
-        .cpu_rsp_error (bus_rsp_error),
+        .cpu_rsp_valid (local_rsp_valid),
+        .cpu_rsp_ready (local_rsp_ready),
+        .cpu_rsp_rdata (local_rsp_rdata),
+        .cpu_rsp_error (local_rsp_error),
 
         .dev_req_valid (dev_req_valid),
         .dev_req_ready (dev_req_ready),
@@ -326,14 +1046,14 @@ module system_top #(
         .reset (bus_reset),
         .loader_write_enable(loader_active),
 
-        .if_req_valid (if_req_valid),
-        .if_req_ready (if_req_ready),
-        .if_req_addr  (if_req_addr),
+        .if_req_valid (bram_if_req_valid),
+        .if_req_ready (bram_if_req_ready),
+        .if_req_addr  (bram_if_req_addr),
 
-        .if_rsp_valid (if_rsp_valid),
-        .if_rsp_ready (if_rsp_ready),
-        .if_rsp_rdata (if_rsp_rdata),
-        .if_rsp_error (if_rsp_error),
+        .if_rsp_valid (bram_if_rsp_valid),
+        .if_rsp_ready (bram_if_rsp_ready),
+        .if_rsp_rdata (bram_if_rsp_rdata),
+        .if_rsp_error (bram_if_rsp_error),
 
         .data_req_valid (dev_req_valid[TARGET_IMEM]),
         .data_req_ready (dev_req_ready[TARGET_IMEM]),
@@ -493,14 +1213,83 @@ module system_top #(
 
     // 两条渲染路径均为两拍延迟，切换只选择颜色，不改 VGA 时序。
     assign pixel_data=graphics_enable ? graphics_pixel_data : text_pixel_data;
+    wire [3:0] legacy_r,legacy_g,legacy_b,ddr_r,ddr_g,ddr_b;
+    wire legacy_hs,legacy_vs,ddr_hs,ddr_vs,ddr_display_active;
+    wire video_select=dev_req_addr[TARGET_GPU*32+12+:20]==20'h00900;
+    wire gpu_req_valid,gpu_req_ready,gpu_req_write,gpu_rsp_valid,gpu_rsp_ready,gpu_rsp_error;
+    wire [31:0] gpu_req_addr,gpu_req_wdata,gpu_rsp_rdata;
+    wire [3:0] gpu_req_wstrb;
+    wire video_req_ready,video_rsp_valid,video_rsp_error;
+    wire [31:0] video_rsp_rdata;
+    assign gpu_req_valid=dev_req_valid[TARGET_GPU] && !video_select;
+    assign gpu_req_addr=dev_req_addr[TARGET_GPU*32+:32];
+    assign gpu_req_write=dev_req_write[TARGET_GPU];
+    assign gpu_req_wdata=dev_req_wdata[TARGET_GPU*32+:32];
+    assign gpu_req_wstrb=dev_req_wstrb[TARGET_GPU*4+:4];
+    assign gpu_rsp_ready=dev_rsp_ready[TARGET_GPU] && !video_select;
+    assign dev_req_ready[TARGET_GPU]=video_select?video_req_ready:gpu_req_ready;
+    assign dev_rsp_valid[TARGET_GPU]=video_select?video_rsp_valid:gpu_rsp_valid;
+    assign dev_rsp_rdata[TARGET_GPU*32+:32]=video_select?video_rsp_rdata:gpu_rsp_rdata;
+    assign dev_rsp_error[TARGET_GPU]=video_select?video_rsp_error:gpu_rsp_error;
+    ddr_video u_ddr_video(.clk(sys_clk),.reset(sys_reset),
+        .pixel_clk(pixel_clk),.pixel_reset(pixel_reset),.ddr_ready(ddr_ready_sync[1]),
+        .req_valid(dev_req_valid[TARGET_GPU] && video_select),.req_ready(video_req_ready),
+        .req_addr(gpu_req_addr),.req_write(gpu_req_write),.req_wdata(gpu_req_wdata),.req_wstrb(gpu_req_wstrb),
+        .rsp_valid(video_rsp_valid),.rsp_ready(dev_rsp_ready[TARGET_GPU] && video_select),
+        .rsp_rdata(video_rsp_rdata),.rsp_error(video_rsp_error),
+        .display_active(ddr_display_active),.vga_r(ddr_r),.vga_g(ddr_g),.vga_b(ddr_b),
+        .hsync(ddr_hs),.vsync(ddr_vs),
+        .m_awid(scan_awid),
+        .m_awaddr(scan_awaddr),
+        .m_awlen(scan_awlen),
+        .m_awsize(scan_awsize),
+        .m_awburst(scan_awburst),
+        .m_awlock(scan_awlock),
+        .m_awcache(scan_awcache),
+        .m_awprot(scan_awprot),
+        .m_awqos(scan_awqos),
+        .m_awvalid(scan_awvalid),
+        .m_awready(scan_awready),
+        .m_wdata(scan_wdata),
+        .m_wstrb(scan_wstrb),
+        .m_wlast(scan_wlast),
+        .m_wvalid(scan_wvalid),
+        .m_wready(scan_wready),
+        .m_bid(scan_bid),
+        .m_bresp(scan_bresp),
+        .m_bvalid(scan_bvalid),
+        .m_bready(scan_bready),
+        .m_arid(scan_arid),
+        .m_araddr(scan_araddr),
+        .m_arlen(scan_arlen),
+        .m_arsize(scan_arsize),
+        .m_arburst(scan_arburst),
+        .m_arlock(scan_arlock),
+        .m_arcache(scan_arcache),
+        .m_arprot(scan_arprot),
+        .m_arqos(scan_arqos),
+        .m_arvalid(scan_arvalid),
+        .m_arready(scan_arready),
+        .m_rid(scan_rid),
+        .m_rdata(scan_rdata),
+        .m_rresp(scan_rresp),
+        .m_rlast(scan_rlast),
+        .m_rvalid(scan_rvalid),
+        .m_rready(scan_rready));
+    // 模式仅在新扫描器帧边界切换；显示器可能需要重新锁定分辨率。
+    assign VGA_R=ddr_display_active?ddr_r:legacy_r;
+    assign VGA_G=ddr_display_active?ddr_g:legacy_g;
+    assign VGA_B=ddr_display_active?ddr_b:legacy_b;
+    assign VGA_HS=ddr_display_active?ddr_hs:legacy_hs;
+    assign VGA_VS=ddr_display_active?ddr_vs:legacy_vs;
     gpu_device u_gpu_device (
-        .clk(sys_clk),.reset(cpu_reset),
-        .req_valid(dev_req_valid[TARGET_GPU]),.req_ready(dev_req_ready[TARGET_GPU]),
-        .req_addr(dev_req_addr[TARGET_GPU*32 +: 32]),.req_write(dev_req_write[TARGET_GPU]),
-        .req_wdata(dev_req_wdata[TARGET_GPU*32 +: 32]),.req_wstrb(dev_req_wstrb[TARGET_GPU*4 +: 4]),
-        .rsp_valid(dev_rsp_valid[TARGET_GPU]),.rsp_ready(dev_rsp_ready[TARGET_GPU]),
-        .rsp_rdata(dev_rsp_rdata[TARGET_GPU*32 +: 32]),.rsp_error(dev_rsp_error[TARGET_GPU]),
-        .h_addr(h_addr),.v_addr(v_addr),.vsync(VGA_VS),
+        .clk(sys_clk),.reset(bus_reset),
+        .req_valid(gpu_req_valid),.req_ready(gpu_req_ready),
+        .req_addr(gpu_req_addr),.req_write(gpu_req_write),
+        .req_wdata(gpu_req_wdata),.req_wstrb(gpu_req_wstrb),
+        .rsp_valid(gpu_rsp_valid),.rsp_ready(gpu_rsp_ready),
+        .rsp_rdata(gpu_rsp_rdata),.rsp_error(gpu_rsp_error),
+        .h_addr(h_addr),.v_addr(v_addr),.vsync(legacy_vs),
         .graphics_enable(graphics_enable),.pixel_data(graphics_pixel_data)
     );
 
@@ -512,12 +1301,12 @@ module system_top #(
         .h_addr (h_addr),
         .v_addr (v_addr),
 
-        .vga_r (VGA_R),
-        .vga_g (VGA_G),
-        .vga_b (VGA_B),
+        .vga_r (legacy_r),
+        .vga_g (legacy_g),
+        .vga_b (legacy_b),
 
-        .hsync (VGA_HS),
-        .vsync (VGA_VS),
+        .hsync (legacy_hs),
+        .vsync (legacy_vs),
 
         .video_active (video_active)
     );
@@ -615,7 +1404,7 @@ module system_top #(
         .BAUD (`SOC_UART_BAUD)
     ) u_uart_device (
         .clk (sys_clk),
-        .reset (cpu_reset),
+        .reset (bus_reset),
         .uart_rx (loader_active ? 1'b1 : UART_TXD_IN),
         .uart_tx (app_serial_out),
         .key_switches(SW[7:0]),

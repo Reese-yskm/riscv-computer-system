@@ -203,9 +203,9 @@ PS/2 键盘和电脑串口输入均支持下面的编辑功能。串口窗口需
 
 ```bash
 python3 -m unittest -v test_uart_load
-gcc -std=c11 -Wall -Wextra -I. tests/test_console_host.c sys.c shell.c -o /tmp/test_console
+gcc -std=c11 -Wall -Wextra -I. tests/test_console_host.c sys.c shell.c eval.c -o /tmp/test_console
 /tmp/test_console
-gcc -std=c11 -Wall -Wextra -Wno-int-to-pointer-cast -I. tests/test_editor_host.c sys.c shell.c editor.c input.c key.c -o /tmp/test_editor
+gcc -std=c11 -Wall -Wextra -Wno-int-to-pointer-cast -I. tests/test_editor_host.c sys.c shell.c eval.c editor.c input.c key.c -o /tmp/test_editor
 /tmp/test_editor
 ```
 
@@ -249,4 +249,54 @@ software/
 
 已删除 `typing`、`dry` 别名，只保留游戏命令 `type` 和性能命令 `bench`，其他终端命令保留。`bench` 新源码按配置、结果、毫秒耗时、吞吐量和课程参考分数分栏输出。相关命令表、补全和内置 man 已同步。
 
-用户已实板反馈此前 AM／游戏及性能测试工作正常，但最近这次命令精简与输出调整按要求未编译、未测试。工程内两份 `.mem` 仍来自调整前的 AM 整合构建，尚含旧别名及旧输出；应先在 software 重新执行 `make -B`，再成对更新工程镜像或通过新版硬件串口加载新镜像。仓库 `bitstreams/system_top.bit` 仍是更早的发布产物，不包含本轮新增图形硬件；若使用当前源码，需要自行重新生成、烧录相应位流。不要把此前通过记录视为最近修改已验证。
+用户已实板反馈此前 AM／游戏及性能测试工作正常。本次已按用户后续要求重新交叉编译当前软件，并把同一次构建的指令／数据镜像成对更新到工程 imports。镜像包含 eval、精简后的 type／bench 命令及新版 bench 输出。指令镜像 16384 字，数据镜像 32768 字；未运行软件测试或 RTL 仿真，未生成新 bitstream，未提交／push。仓库 `bitstreams/system_top.bit` 仍是更早的发布产物，不包含本轮新增图形硬件；若使用当前源码，需要自行重新生成、烧录相应位流。不要把此前通过记录视为最近修改已验证。
+
+
+## 终端表达式求值（2026-12-11，本地新增）
+
+### 表达式求值：eval
+
+`eval EXPRESSION` 在终端计算 32 位整数表达式，白色显示“有符号十进制  (八位十六进制)”结果。`ls`、Tab 补全和 `man eval` 共用命令表，已包含 eval；例如输入 `e` 后 Tab 可列出 echo 与 eval。
+
+| 输入 | 预期结果 |
+| --- | --- |
+| `eval 1+2` | `3  (0x00000003)` |
+| `eval 2+3*4` | `14  (0x0000000E)` |
+| `eval (2+3)*4` | `20  (0x00000014)` |
+| `eval -5+2` | `-3  (0xFFFFFFFD)` |
+| `eval 7/2` | `3  (0x00000003)` |
+| `eval 17%5` | `2  (0x00000002)` |
+| `eval 0x10+10` | `26  (0x0000001A)` |
+| `eval (3<5)&&(2==2)` | `1  (0x00000001)` |
+| `eval 0&&(1/0)` | `0  (0x00000000)`，右侧不执行 |
+
+支持十进制、0x／0X 十六进制、空格和 Tab；不把前导 0 当作八进制。优先级从低到高为 `||`、`&&`、`== !=`、`< <= > >=`、`+ -`、`* / %`、一元 `+ - !`；二元运算左结合，括号可改变优先级。
+
+字面量接受 0～0xFFFFFFFF，按 32 位补码解释，例如 `0xFFFFFFFF` 显示为 -1。加减乘及取负保留低 32 位；比较和除余采用有符号语义，除法向零取整，余数符号跟随被除数。`0x80000000/-1` 返回 `0x80000000`，对应余数为 0。字面量本身超出 32 位则报错，不静默截断。
+
+逻辑真值为非零，结果固定 0 或 1；`&&`、`||` 短路，但被跳过部分仍须有合法语法和合法字面量。例如 `0&&(1/0)` 合法，而 `0&&(1+)` 仍报语法错误。未加入变量、赋值、浮点、位运算、寄存器读取或指针解引用。
+
+错误以红色显示并返回提示符，不触发未知命令音效：
+
+```text
+MyOS > eval 1/0
+Error: division by zero
+MyOS > eval (1+2
+Error: missing ')'
+MyOS > eval 1+
+Error: expected a number or '('
+```
+
+单独输入 `eval` 显示 `Usage: eval EXPRESSION`。命令整行仍最多 127 字符，`eval ` 后常规最多 122 字符；过深嵌套或连续一元运算会报告 `expression nesting too deep`，解析递归上限为 24，避免占满当前 4 KiB 栈。
+
+本次已按用户后续要求重新交叉编译当前软件，并把同一次构建的指令／数据镜像成对更新到工程 imports。镜像包含 eval、精简后的 type／bench 命令及新版 bench 输出。指令镜像 16384 字，数据镜像 32768 字；未运行软件测试或 RTL 仿真，未生成新 bitstream，未提交／push。 已运行兼容图形硬件的板子可通过串口加载当前镜像，无需为本次纯软件变化修改 RTL。
+
+
+### 当前软件镜像更新（2026-12-11）
+
+本次已按用户后续要求重新交叉编译当前软件，并把同一次构建的指令／数据镜像成对更新到工程 imports。镜像包含 eval、精简后的 type／bench 命令及新版 bench 输出。指令镜像 16384 字，数据镜像 32768 字；未运行软件测试或 RTL 仿真，未生成新 bitstream，未提交／push。
+
+
+**当前交付状态（2026-12-12）：软件已重新构建，工程中的 instruction.mem 与 terminal_data.mem 已成对更新并与同一 ELF 校验一致，包含 eval、AM DDR 800×600/三帧绘图及终端恢复。工程和 IP 检查通过，尚未运行综合、实现或生成新位流；请用当前工程重新生成匹配位流后烧录。**
+
+本次 .text 为 31608 字节，BSS 结束 0x00114664；容量和保留栈边界检查通过。构建清单见 [firmware_manifest.json](firmware_manifest.json)，硬件自行综合烧录步骤见仓库根目录说明书。
