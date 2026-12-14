@@ -315,6 +315,7 @@ void am_graphics_text(int x,int y,const char *text,uint32_t fg,uint32_t bg)
             else if(ch>='0' && ch<='9' && r>=1 && r<15 && c>=1 && c<=5)
                 lit=(digits[ch-'0'][(r-1)/2]>>(5-c))&1;
             else if(ch==':') lit=(c==3 && (r==5 || r==10));
+            else if(ch=='.') lit=(c==3 && r>=13 && r<=14);
             tile[r*8+c]=lit?fg:bg;
         }
         AM_GPU_FBDRAW_T draw={ .x=x,.y=y,.pixels=tile,.w=8,.h=16,.sync=false };

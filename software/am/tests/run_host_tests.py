@@ -12,7 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default=os.environ.get("HOST_CC", "gcc"),
                         help="Native GCC executable, not the RISC-V cross compiler")
-    parser.add_argument("--only", choices=("all", "console", "editor", "am"), default="all",
+    parser.add_argument("--only", choices=("all", "console", "editor", "am", "maze"), default="all",
                         help="Select host tests without building target firmware")
     args = parser.parse_args()
     software = Path(__file__).resolve().parents[2]
@@ -25,6 +25,9 @@ def main():
         ("console", ["tests/test_console_host.c", "sys.c", "shell.c", "eval.c"], []),
         ("editor", ["tests/test_editor_host.c", "sys.c", "shell.c", "eval.c", "editor.c", "input.c", "key.c"], []),
         ("am", am_sources, ["-Iam/include", '-DARCH_H="arch/riscv.h"', "-DAM_HOST_TEST"]),
+        ("maze", ["am/tests/test_maze_host.c"], ["-Iam/include", '-DARCH_H="arch/riscv.h"',
+                                                "-ffunction-sections", "-fdata-sections",
+                                                "-Wl,--gc-sections"]),
     ]
     if args.only != "all":
         targets = [target for target in targets if target[0] == args.only]

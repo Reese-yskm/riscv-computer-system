@@ -52,7 +52,7 @@ static const command_entry commands[] = {
     {"uart", "uart", "Show UART configuration and queue counts.",
      "uart", "115200 8O1; RX and TX queued bytes.", cmd_uart},
     {"maze", "maze", "Play the tilt maze on VGA.",
-     "maze", "Esc exits; Enter restarts after reaching the exit.", cmd_maze},
+     "maze", "R or result Enter races the same map; N chooses a new map; Esc exits.", cmd_maze},
     {"crypt", "crypt", "LFSR demo; SW15=1, nonzero SW[7:0] key.",
      "crypt", "Raw transformed text; BTNU reloads, Ctrl+] exits.", cmd_crypt},
     {"type", "type", "AM falling-letter game; 1/2/3 speed, Esc exits.",

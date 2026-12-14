@@ -45,7 +45,7 @@ shell.o: shell.c sys.h am_apps.h eval.h
 	$(CC) $(CFLAGS) -c $< -o $@
 about.o boot.o: %.o: %.c sys.h ddr_video.h
 	$(CC) $(CFLAGS) -c $< -o $@
-maze.o: maze.c sys.h ddr_video.h
+maze.o: maze.c sys.h am/include/nexysa7.h am/include/am-graphics.h
 	$(CC) $(CFLAGS) -c $< -o $@
 editor.o input.o audio.o: %.o: %.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
