@@ -8,6 +8,7 @@ add_files "$root/system/system.srcs/sources_1/new/soc_defs.vh"
 add_files [glob "$root/system/system.srcs/sources_1/imports/*.mem"]
 add_files "$root/system/system.srcs/sources_1/imports/lab11/ascii_font.mem"
 add_files "$root/system/system.srcs/sources_1/ip/clk_wiz_ddr/clk_wiz_ddr.xci"
+add_files "$root/system/system.srcs/sources_1/ip/boot_jtag/boot_jtag.xci"
 add_files "$here/ddr_fabric/ddr_fabric.bd"
 add_files -fileset constrs_1 [glob "$root/system/system.srcs/constrs_1/imports/vivado/*.xdc"]
 add_files -fileset sim_1 [glob "$root/system/system.srcs/sim_1/new/*.*v"]

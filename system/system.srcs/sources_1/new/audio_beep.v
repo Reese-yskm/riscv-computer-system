@@ -19,6 +19,7 @@ module audio_beep #(
     input wire start,
     output wire busy,
     output wire audio_pwm,
+    output wire drive_low,
     output wire audio_sd
 );
     localparam integer HALF_PERIOD = CLOCK_HZ / (2*TONE_HZ);
@@ -30,6 +31,7 @@ module audio_beep #(
     wire [7:0] level = busy ? (phase ? 8'd136 : 8'd120) : 8'd128;
     assign busy = remaining != 0;
     assign audio_sd = !reset; // D12£º½â³ýÒôÆµÊä³ö¹Ø±Õ£»¸´Î»Ê±¾²Òô¡£
+    assign drive_low = !reset && carrier>=level;
     assign audio_pwm = (!reset && carrier>=level) ? 1'b0 : 1'bz;
     always @(posedge clk) begin
         if(reset) carrier<=0; else carrier<=carrier+1'b1;

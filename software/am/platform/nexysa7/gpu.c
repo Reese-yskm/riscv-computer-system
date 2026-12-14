@@ -177,26 +177,32 @@ bool am_graphics_end(void)
     if(stopped) { prepared=false;visible=false; }
     return stopped;
 }
-bool am_graphics_prepare(void)
+bool am_graphics_prepare_color(uint32_t rgb)
 {
     if(!am_graphics_end()) return false;
     gpu_fault=false;if(!probed) am_gpu_probe();front_slot=0;clear_damage();
     if(ddr_backend) {
+        /* 直接写目标底色，三槽从相同内容开始；不再先清黑再绘制全屏。
+         * 预备阶段尚未显示，安全地初始化全部槽位。 */
+        uint32_t pixel=rgb444(rgb);
+        uint32_t pair=pixel|(pixel<<16);
         for(unsigned slot=0;slot<3u;++slot) {
             video_write(slot==0u?0x10u:slot==1u?0x20u:0x24u,slot_base(slot));
             for(unsigned y=0;y<DDR_VIDEO_HEIGHT;++y) {
                 if(!(video_read(0x14u)&1u)) { gpu_fault=true;return false; }
                 for(unsigned offset=0;offset<DDR_VIDEO_WIDTH*2u;offset+=4u)
-                    store_ddr(slot,y*DDR_VIDEO_STRIDE+offset,0,4);
+                    store_ddr(slot,y*DDR_VIDEO_STRIDE+offset,pair,4);
             }
         }
     } else {
         am_gpu_reset();
         volatile uint8_t *fb=(volatile uint8_t *)AM_GPU_FB_BASE;
-        for(unsigned i=0;i<AM_GPU_PIXELS;++i) fb[i]=0;
+        uint8_t pixel=color_index(rgb);
+        for(unsigned i=0;i<AM_GPU_PIXELS;++i) fb[i]=pixel;
     }
     prepared=true;return true;
 }
+bool am_graphics_prepare(void) { return am_graphics_prepare_color(0); }
 int __am_gpu_init(void) { return am_graphics_prepare()?0:-1; }
 static bool present(void)
 {

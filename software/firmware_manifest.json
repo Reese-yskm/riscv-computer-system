@@ -1,55 +1,53 @@
 {
-  "built_at": "2026-12-12T18:29:54+08:00",
-  "target": "RV32IM / ILP32 / 50 MHz; BRAM boot; DDR AM graphics",
+  "built_at": "2026-12-14T18:26:40+08:00",
+  "target": "RV32IM / ILP32 / 50 MHz; BRAM MyOS, tilt maze, boot and about",
   "entry": "0x00000000",
-  "software_source_sha256": "eb31bdcc7312263246e4c44914379e30de1c6664657e8fc8650720607bce53c6",
-  "elf_sha256": "87bb273810755d213f0d29dccfd190472fe8fe865e6aa7ebfcdc4e8b63243073",
+  "software_source_sha256": "76f618a6442fdaa1e781c88bbbc6aac4d14cfd88033a25e2df0de57c0184511e",
+  "elf_sha256": "0e06f979f4f5b3c61d128d5ff7b1fadde84c963495ec24b3fe0a3e518b9e4e58",
   "sections": {
     ".text": {
       "address": "0x00000000",
-      "bytes": 31608
+      "bytes": 37332
     },
     ".rodata": {
       "address": "0x00100000",
-      "bytes": 7644
+      "bytes": 9160
     },
     ".data": {
-      "address": "0x00101DDC",
+      "address": "0x001023C8",
       "bytes": 308
     },
     ".bss": {
-      "address": "0x00101F10",
-      "bytes": 75604
+      "address": "0x00102500",
+      "bytes": 75636
     }
   },
-  "bss_end": "0x00114664",
+  "bss_end": "0x00114C74",
   "stack_bottom": "0x0011F000",
   "stack_top": "0x00120000",
-  "heap_space_before_stack_bytes": 43420,
+  "heap_space_before_stack_bytes": 41868,
   "images": [
     {
       "path": "system/system.srcs/sources_1/imports/instruction.mem",
       "word_count": 16384,
-      "word_data_sha256": "67fac459cf46784d55fb062c5f31e2b76f07ff01c2896412ca9fc11e7485abce"
+      "word_data_sha256": "ebd73e2c09772ecd0b86c5869fcb6d89b91eb84fe7fab1264b1dd81b1451b414"
     },
     {
       "path": "system/system.srcs/sources_1/imports/terminal_data.mem",
       "word_count": 32768,
-      "word_data_sha256": "0b122ca8d832f40c792161070d3df36eb29f8e30df478d4c1689dd03b5a3193a"
+      "word_data_sha256": "478da6e8dcd9371cbd93ba809c0d41bba615d3b28bd54faa7401e2aeb2609050"
     }
   ],
-  "bitstream_updated": true,
+  "bitstream_updated": false,
   "hardware_synthesized": true,
   "hardware_tested_on_board": false,
-  "note": "Paired firmware images verified against the ELF. Published bitstream copied from user-generated implementation on 2026-12-12; board validation remains pending.",
+  "note": "Type initialization optimized; both MEM updated. Existing showcase bitstream and ZIP predate this software rebuild; regenerate bitstream for this optimization.",
   "host_tests": {
-    "console_checks": 8341,
-    "editor_input_checks": 53221,
-    "am_checks": 2276,
-    "uart_loader_cases": 6,
-    "result": "PASS"
+    "console_checks": 8348,
+    "result": "PASS",
+    "am_checks": 2486
   },
-  "project_check": "Vivado 2020.2 reopened; registered source/images present; BD validated; 5 IP up-to-date; no synthesis run",
+  "project_check": "XSim boot DMA and PCM unit PASS. Board tests pending.",
   "published_bitstream": {
     "path": "bitstreams/system_top.bit",
     "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",
@@ -57,5 +55,15 @@
     "setup_wns_ns": 1.187,
     "hold_whs_ns": 0.017,
     "routing_errors": 0
+  },
+  "local_showcase": {
+    "path": "tools/boot/MyOS_showcase.bit",
+    "sha256": "f23c41c2571a88d87905a6f0bd8f610249d4010859dca34bd1125ce8f34af5b4",
+    "setup_wns_ns": 1.316,
+    "hold_whs_ns": 0.012,
+    "routing_errors": 0,
+    "fps_target": 15,
+    "tested_on_board": false,
+    "firmware_matches_current_source": false
   }
 }

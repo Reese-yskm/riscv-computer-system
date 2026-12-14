@@ -194,12 +194,7 @@ void video_init()
   for (int i = 0; i < CHAR_W * CHAR_H; i++)
     blank[i] = COL_PURPLE;
 
-  for (int x = 0; x < screen_w; x += CHAR_W)
-    for (int y = 0; y < screen_h; y += CHAR_H)
-    {
-      io_write(AM_GPU_FBDRAW, x, y, blank, min(CHAR_W, screen_w - x), min(CHAR_H, screen_h - y), false);
-    }
-
+  /* 底色由 prepare_color 一次准备，避免逐字块重新覆盖整屏。 */
   for (int ch = 0; ch < 26; ch++)
   {
     const unsigned char *c = &font[CHAR_H * ch];
@@ -278,9 +273,10 @@ int am_typing_game(void)
         goto ret;
   }
   memset(chars, 0, sizeof(chars));
-  if(!am_graphics_prepare()) { result=1; goto ret; }
+  printf("Preparing game...\n");
+  if(!am_graphics_prepare_color(COL_PURPLE)) { result=1; goto ret; }
   video_init();
-  if(!am_graphics_show()) { result=1; goto ret; }
+  /* 首次 render 先绘制计分栏，再在帧边界开启图形，避免裸底色首帧。 */
   render();
   if(!am_graphics_ok()) { result=1; goto ret; }
   

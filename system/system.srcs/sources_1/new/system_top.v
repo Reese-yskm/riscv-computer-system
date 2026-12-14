@@ -75,6 +75,7 @@ module system_top #(
 )(
     input  wire        CLK100MHZ, // 板载 100 MHz 时钟
     input  wire        BTNC,      // 中间按钮，高电平按下
+    input  wire        BTND,      // 下键：从终端重播开场，不触发全局复位
     input  wire        BTNU,      // 上方按钮：按 SW[7:0] 重载加扰密钥
 
     input  wire [15:0] SW,        // 板载拨码开关
@@ -868,49 +869,235 @@ module system_top #(
         .ddr_rlast(raw_rlast),
         .ddr_rvalid(raw_rvalid),
         .ddr_rready(raw_rready));
+    wire film_start,film_busy,film_fault;
+    wire [31:0] gpu_req_wdata;
     generate if(ENABLE_DDR) begin: g_ddr
         clk_wiz_ddr clocks(.clk_in1(board_clk),.clk_out1(ddr_ref_clk),
                            .clk_out2(pixel_clk),.locked(ddr_clock_locked));
+        // CPU、开场 DMA 和 JTAG 共用原 CPU 端口，VGA 扫描口不变。
+        // 读写独立仲裁。从地址请求开始锁定，直到最后一拍或写响应握手。
+        localparam NONE=2'd0, CPU=2'd1, DMA=2'd2, JTAG=2'd3;
+        reg [1:0] reader,writer;
+        wire bus_awid, jt_awid, film_awid;
+        wire [31:0] bus_awaddr, jt_awaddr, film_awaddr;
+        wire [7:0] bus_awlen, jt_awlen, film_awlen;
+        wire [2:0] bus_awsize, jt_awsize, film_awsize;
+        wire [1:0] bus_awburst, jt_awburst, film_awburst;
+        wire bus_awlock, jt_awlock, film_awlock;
+        wire [3:0] bus_awcache, jt_awcache, film_awcache;
+        wire [2:0] bus_awprot, jt_awprot, film_awprot;
+        wire [3:0] bus_awqos, jt_awqos, film_awqos;
+        wire bus_awvalid, jt_awvalid, film_awvalid;
+        wire bus_awready, jt_awready, film_awready;
+        wire [63:0] bus_wdata, jt_wdata, film_wdata;
+        wire [7:0] bus_wstrb, jt_wstrb, film_wstrb;
+        wire bus_wlast, jt_wlast, film_wlast;
+        wire bus_wvalid, jt_wvalid, film_wvalid;
+        wire bus_wready, jt_wready, film_wready;
+        wire [1:0] bus_bresp, jt_bresp, film_bresp;
+        wire bus_bvalid, jt_bvalid, film_bvalid;
+        wire bus_bready, jt_bready, film_bready;
+        wire bus_arid, jt_arid, film_arid;
+        wire [31:0] bus_araddr, jt_araddr, film_araddr;
+        wire [7:0] bus_arlen, jt_arlen, film_arlen;
+        wire [2:0] bus_arsize, jt_arsize, film_arsize;
+        wire [1:0] bus_arburst, jt_arburst, film_arburst;
+        wire bus_arlock, jt_arlock, film_arlock;
+        wire [3:0] bus_arcache, jt_arcache, film_arcache;
+        wire [2:0] bus_arprot, jt_arprot, film_arprot;
+        wire [3:0] bus_arqos, jt_arqos, film_arqos;
+        wire bus_arvalid, jt_arvalid, film_arvalid;
+        wire bus_arready, jt_arready, film_arready;
+        wire [63:0] bus_rdata, jt_rdata, film_rdata;
+        wire [1:0] bus_rresp, jt_rresp, film_rresp;
+        wire bus_rlast, jt_rlast, film_rlast;
+        wire bus_rvalid, jt_rvalid, film_rvalid;
+        wire bus_rready, jt_rready, film_rready;
+
+        always @(posedge sys_clk) begin
+            if(ddr_cpu_reset) begin reader<=NONE;writer<=NONE;end
+            else begin
+                if(reader==NONE) begin
+                    if(ddr_arvalid) reader<=CPU;
+                    else if(film_arvalid) reader<=DMA;
+                    else if(jt_arvalid && ddr_ready_sync[1]) reader<=JTAG;
+                end else if(bus_rvalid && bus_rlast && bus_rready) reader<=NONE;
+                if(writer==NONE) begin
+                    if(ddr_awvalid) writer<=CPU;
+                    else if(film_awvalid) writer<=DMA;
+                    else if(jt_awvalid && ddr_ready_sync[1]) writer<=JTAG;
+                end else if(bus_bvalid && bus_bready) writer<=NONE;
+            end
+        end
+
+        boot_jtag loader(.aclk(sys_clk),.aresetn(!ddr_cpu_reset),
+            .m_axi_awid(jt_awid),
+            .m_axi_awaddr(jt_awaddr),
+            .m_axi_awlen(jt_awlen),
+            .m_axi_awsize(jt_awsize),
+            .m_axi_awburst(jt_awburst),
+            .m_axi_awlock(jt_awlock),
+            .m_axi_awcache(jt_awcache),
+            .m_axi_awprot(jt_awprot),
+            .m_axi_awqos(jt_awqos),
+            .m_axi_awvalid(jt_awvalid),
+            .m_axi_awready(jt_awready),
+            .m_axi_wdata(jt_wdata),
+            .m_axi_wstrb(jt_wstrb),
+            .m_axi_wlast(jt_wlast),
+            .m_axi_wvalid(jt_wvalid),
+            .m_axi_wready(jt_wready),
+            .m_axi_bresp(jt_bresp),
+            .m_axi_bvalid(jt_bvalid),
+            .m_axi_bready(jt_bready),
+            .m_axi_arid(jt_arid),
+            .m_axi_araddr(jt_araddr),
+            .m_axi_arlen(jt_arlen),
+            .m_axi_arsize(jt_arsize),
+            .m_axi_arburst(jt_arburst),
+            .m_axi_arlock(jt_arlock),
+            .m_axi_arcache(jt_arcache),
+            .m_axi_arprot(jt_arprot),
+            .m_axi_arqos(jt_arqos),
+            .m_axi_arvalid(jt_arvalid),
+            .m_axi_arready(jt_arready),
+            .m_axi_rdata(jt_rdata),
+            .m_axi_rresp(jt_rresp),
+            .m_axi_rlast(jt_rlast),
+            .m_axi_rvalid(jt_rvalid),
+            .m_axi_rready(jt_rready),
+            .m_axi_bid(1'b0),.m_axi_rid(1'b0));
+
+        boot_player player(.clk(sys_clk),.reset(ddr_cpu_reset),
+            .start(film_start),.command(gpu_req_wdata),.busy(film_busy),.fault(film_fault),
+            .araddr(film_araddr),
+            .arvalid(film_arvalid),
+            .arready(film_arready),
+            .rdata(film_rdata),
+            .rvalid(film_rvalid),
+            .rlast(film_rlast),
+            .rresp(film_rresp),
+            .rready(film_rready),
+            .awaddr(film_awaddr),
+            .awlen(film_awlen),
+            .awvalid(film_awvalid),
+            .awready(film_awready),
+            .wdata(film_wdata),
+            .wvalid(film_wvalid),
+            .wlast(film_wlast),
+            .wready(film_wready),
+            .bvalid(film_bvalid),
+            .bresp(film_bresp),
+            .bready(film_bready));
+        assign film_awid=0;
+        assign bus_awid=(writer==CPU?ddr_awid:(writer==DMA?film_awid:jt_awid));
+        assign bus_awaddr=(writer==CPU?ddr_awaddr:(writer==DMA?film_awaddr:jt_awaddr));
+        assign bus_awlen=(writer==CPU?ddr_awlen:(writer==DMA?film_awlen:jt_awlen));
+        assign film_awsize=3;
+        assign bus_awsize=(writer==CPU?ddr_awsize:(writer==DMA?film_awsize:jt_awsize));
+        assign film_awburst=1;
+        assign bus_awburst=(writer==CPU?ddr_awburst:(writer==DMA?film_awburst:jt_awburst));
+        assign film_awlock=0;
+        assign bus_awlock=(writer==CPU?ddr_awlock:(writer==DMA?film_awlock:jt_awlock));
+        assign film_awcache=0;
+        assign bus_awcache=(writer==CPU?ddr_awcache:(writer==DMA?film_awcache:jt_awcache));
+        assign film_awprot=0;
+        assign bus_awprot=(writer==CPU?ddr_awprot:(writer==DMA?film_awprot:jt_awprot));
+        assign film_awqos=0;
+        assign bus_awqos=(writer==CPU?ddr_awqos:(writer==DMA?film_awqos:jt_awqos));
+        assign bus_awvalid=writer!=NONE && (writer==CPU?ddr_awvalid:(writer==DMA?film_awvalid:jt_awvalid));
+        assign ddr_awready=writer==CPU && bus_awready;
+        assign film_awready=writer==DMA && bus_awready;
+        assign jt_awready=writer==JTAG && bus_awready;
+        assign bus_wdata=(writer==CPU?ddr_wdata:(writer==DMA?film_wdata:jt_wdata));
+        assign film_wstrb=255;
+        assign bus_wstrb=(writer==CPU?ddr_wstrb:(writer==DMA?film_wstrb:jt_wstrb));
+        assign bus_wlast=(writer==CPU?ddr_wlast:(writer==DMA?film_wlast:jt_wlast));
+        assign bus_wvalid=writer!=NONE && (writer==CPU?ddr_wvalid:(writer==DMA?film_wvalid:jt_wvalid));
+        assign ddr_wready=writer==CPU && bus_wready;
+        assign film_wready=writer==DMA && bus_wready;
+        assign jt_wready=writer==JTAG && bus_wready;
+        assign ddr_bresp=bus_bresp;
+        assign film_bresp=bus_bresp;
+        assign jt_bresp=bus_bresp;
+        assign ddr_bvalid=writer==CPU && bus_bvalid;
+        assign film_bvalid=writer==DMA && bus_bvalid;
+        assign jt_bvalid=writer==JTAG && bus_bvalid;
+        assign bus_bready=writer!=NONE && (writer==CPU?ddr_bready:(writer==DMA?film_bready:jt_bready));
+        assign film_arid=0;
+        assign bus_arid=(reader==CPU?ddr_arid:(reader==DMA?film_arid:jt_arid));
+        assign bus_araddr=(reader==CPU?ddr_araddr:(reader==DMA?film_araddr:jt_araddr));
+        assign film_arlen=63;
+        assign bus_arlen=(reader==CPU?ddr_arlen:(reader==DMA?film_arlen:jt_arlen));
+        assign film_arsize=3;
+        assign bus_arsize=(reader==CPU?ddr_arsize:(reader==DMA?film_arsize:jt_arsize));
+        assign film_arburst=1;
+        assign bus_arburst=(reader==CPU?ddr_arburst:(reader==DMA?film_arburst:jt_arburst));
+        assign film_arlock=0;
+        assign bus_arlock=(reader==CPU?ddr_arlock:(reader==DMA?film_arlock:jt_arlock));
+        assign film_arcache=0;
+        assign bus_arcache=(reader==CPU?ddr_arcache:(reader==DMA?film_arcache:jt_arcache));
+        assign film_arprot=0;
+        assign bus_arprot=(reader==CPU?ddr_arprot:(reader==DMA?film_arprot:jt_arprot));
+        assign film_arqos=0;
+        assign bus_arqos=(reader==CPU?ddr_arqos:(reader==DMA?film_arqos:jt_arqos));
+        assign bus_arvalid=reader!=NONE && (reader==CPU?ddr_arvalid:(reader==DMA?film_arvalid:jt_arvalid));
+        assign ddr_arready=reader==CPU && bus_arready;
+        assign film_arready=reader==DMA && bus_arready;
+        assign jt_arready=reader==JTAG && bus_arready;
+        assign ddr_rdata=bus_rdata;
+        assign film_rdata=bus_rdata;
+        assign jt_rdata=bus_rdata;
+        assign ddr_rresp=bus_rresp;
+        assign film_rresp=bus_rresp;
+        assign jt_rresp=bus_rresp;
+        assign ddr_rlast=reader==CPU && bus_rlast;
+        assign film_rlast=reader==DMA && bus_rlast;
+        assign jt_rlast=reader==JTAG && bus_rlast;
+        assign ddr_rvalid=reader==CPU && bus_rvalid;
+        assign film_rvalid=reader==DMA && bus_rvalid;
+        assign jt_rvalid=reader==JTAG && bus_rvalid;
+        assign bus_rready=reader!=NONE && (reader==CPU?ddr_rready:(reader==DMA?film_rready:jt_rready));
         ddr_fabric_wrapper fabric(.cpu_clk(sys_clk),.scan_clk(pixel_clk),.ref_clk(ddr_ref_clk),
             .resetn(!ddr_reset_request),.cpu_resetn(!ddr_cpu_reset),
             .scan_resetn(!ddr_pixel_reset),.ready(ddr_calibrated),
-        .CPU_AXI_awid({3'b0,ddr_awid}),
-        .CPU_AXI_awaddr(ddr_awaddr),
-        .CPU_AXI_awlen(ddr_awlen),
-        .CPU_AXI_awsize(ddr_awsize),
-        .CPU_AXI_awburst(ddr_awburst),
-        .CPU_AXI_awlock(ddr_awlock),
-        .CPU_AXI_awcache(ddr_awcache),
-        .CPU_AXI_awprot(ddr_awprot),
-        .CPU_AXI_awqos(ddr_awqos),
-        .CPU_AXI_awvalid(ddr_awvalid),
-        .CPU_AXI_awready(ddr_awready),
-        .CPU_AXI_wdata(ddr_wdata),
-        .CPU_AXI_wstrb(ddr_wstrb),
-        .CPU_AXI_wlast(ddr_wlast),
-        .CPU_AXI_wvalid(ddr_wvalid),
-        .CPU_AXI_wready(ddr_wready),
+        .CPU_AXI_awid({3'b0,bus_awid}),
+        .CPU_AXI_awaddr(bus_awaddr),
+        .CPU_AXI_awlen(bus_awlen),
+        .CPU_AXI_awsize(bus_awsize),
+        .CPU_AXI_awburst(bus_awburst),
+        .CPU_AXI_awlock(bus_awlock),
+        .CPU_AXI_awcache(bus_awcache),
+        .CPU_AXI_awprot(bus_awprot),
+        .CPU_AXI_awqos(bus_awqos),
+        .CPU_AXI_awvalid(bus_awvalid),
+        .CPU_AXI_awready(bus_awready),
+        .CPU_AXI_wdata(bus_wdata),
+        .CPU_AXI_wstrb(bus_wstrb),
+        .CPU_AXI_wlast(bus_wlast),
+        .CPU_AXI_wvalid(bus_wvalid),
+        .CPU_AXI_wready(bus_wready),
         .CPU_AXI_bid(),
-        .CPU_AXI_bresp(ddr_bresp),
-        .CPU_AXI_bvalid(ddr_bvalid),
-        .CPU_AXI_bready(ddr_bready),
-        .CPU_AXI_arid({3'b0,ddr_arid}),
-        .CPU_AXI_araddr(ddr_araddr),
-        .CPU_AXI_arlen(ddr_arlen),
-        .CPU_AXI_arsize(ddr_arsize),
-        .CPU_AXI_arburst(ddr_arburst),
-        .CPU_AXI_arlock(ddr_arlock),
-        .CPU_AXI_arcache(ddr_arcache),
-        .CPU_AXI_arprot(ddr_arprot),
-        .CPU_AXI_arqos(ddr_arqos),
-        .CPU_AXI_arvalid(ddr_arvalid),
-        .CPU_AXI_arready(ddr_arready),
+        .CPU_AXI_bresp(bus_bresp),
+        .CPU_AXI_bvalid(bus_bvalid),
+        .CPU_AXI_bready(bus_bready),
+        .CPU_AXI_arid({3'b0,bus_arid}),
+        .CPU_AXI_araddr(bus_araddr),
+        .CPU_AXI_arlen(bus_arlen),
+        .CPU_AXI_arsize(bus_arsize),
+        .CPU_AXI_arburst(bus_arburst),
+        .CPU_AXI_arlock(bus_arlock),
+        .CPU_AXI_arcache(bus_arcache),
+        .CPU_AXI_arprot(bus_arprot),
+        .CPU_AXI_arqos(bus_arqos),
+        .CPU_AXI_arvalid(bus_arvalid),
+        .CPU_AXI_arready(bus_arready),
         .CPU_AXI_rid(),
-        .CPU_AXI_rdata(ddr_rdata),
-        .CPU_AXI_rresp(ddr_rresp),
-        .CPU_AXI_rlast(ddr_rlast),
-        .CPU_AXI_rvalid(ddr_rvalid),
-        .CPU_AXI_rready(ddr_rready),
+        .CPU_AXI_rdata(bus_rdata),
+        .CPU_AXI_rresp(bus_rresp),
+        .CPU_AXI_rlast(bus_rlast),
+        .CPU_AXI_rvalid(bus_rvalid),
+        .CPU_AXI_rready(bus_rready),
         .SCAN_AXI_awid({3'b0,scan_awid}),
         .SCAN_AXI_awaddr(scan_awaddr),
         .SCAN_AXI_awlen(scan_awlen),
@@ -965,6 +1152,7 @@ module system_top #(
             .DDR2_0_ras_n(DDR2_ras_n),
             .DDR2_0_we_n(DDR2_we_n));
     end else begin: g_no_ddr
+        assign film_busy=0;assign film_fault=0;
         // 单元/原系统仿真不模拟模拟 PHY；DDR 窗口明确返回错误。
         assign pixel_clk=sys_clk; assign ddr_ref_clk=1'b0;
         assign ddr_clock_locked=1'b1; assign ddr_calibrated=1'b0;
@@ -1219,7 +1407,7 @@ module system_top #(
     wire legacy_hs,legacy_vs,ddr_hs,ddr_vs,ddr_display_active;
     wire video_select=dev_req_addr[TARGET_GPU*32+12+:20]==20'h00900;
     wire gpu_req_valid,gpu_req_ready,gpu_req_write,gpu_rsp_valid,gpu_rsp_ready,gpu_rsp_error;
-    wire [31:0] gpu_req_addr,gpu_req_wdata,gpu_rsp_rdata;
+    wire [31:0] gpu_req_addr,gpu_rsp_rdata;
     wire [3:0] gpu_req_wstrb;
     wire video_req_ready,video_rsp_valid,video_rsp_error;
     wire [31:0] video_rsp_rdata;
@@ -1233,7 +1421,22 @@ module system_top #(
     assign dev_rsp_valid[TARGET_GPU]=video_select?video_rsp_valid:gpu_rsp_valid;
     assign dev_rsp_rdata[TARGET_GPU*32+:32]=video_select?video_rsp_rdata:gpu_rsp_rdata;
     assign dev_rsp_error[TARGET_GPU]=video_select?video_rsp_error:gpu_rsp_error;
+    // 复用视频寄存器页；只有完整的已握手写事务才能触发播放。
+    (* ASYNC_REG="TRUE" *) reg [1:0] down_sync;
+    always @(posedge sys_clk) down_sync<=sys_reset?2'b0:{down_sync[0],BTND};
+    wire media_write=video_select && dev_req_valid[TARGET_GPU] && video_req_ready &&
+                     gpu_req_write && (&gpu_req_wstrb);
+    wire pcm_full,pcm_running,pcm_low,pcm_underrun;
+    wire [31:0] pcm_played;
+    assign film_start=media_write && gpu_req_addr[11:0]==12'h044 && ddr_ready_sync[1];
+    boot_pcm soundtrack(.clk(sys_clk),.reset(cpu_reset),
+        .push(media_write && gpu_req_addr[11:0]==12'h048),
+        .control(media_write && gpu_req_addr[11:0]==12'h04c),
+        .data(gpu_req_wdata),.full(pcm_full),.running(pcm_running),
+        .underrun(pcm_underrun),.played(pcm_played),.drive_low(pcm_low));
     ddr_video u_ddr_video(.clk(sys_clk),.reset(sys_reset),
+        .boot_status({26'b0,down_sync[1],pcm_underrun,pcm_running,pcm_full,film_fault,film_busy}),
+        .boot_played(pcm_played),
         .pixel_clk(pixel_clk),.pixel_reset(pixel_reset),.ddr_ready(ddr_ready_sync[1]),
         .req_valid(dev_req_valid[TARGET_GPU] && video_select),.req_ready(video_req_ready),
         .req_addr(gpu_req_addr),.req_write(gpu_req_write),.req_wdata(gpu_req_wdata),.req_wstrb(gpu_req_wstrb),
@@ -1342,9 +1545,11 @@ module system_top #(
     // ========================================================
 
     wire beep_start, beep_busy;
+    wire beep_low;
+    assign AUD_PWM=(pcm_running?pcm_low:beep_low)?1'b0:1'bz;
     audio_beep u_audio_beep (
         .clk(sys_clk),.reset(cpu_reset),.start(beep_start),
-        .busy(beep_busy),.audio_pwm(AUD_PWM),.audio_sd(AUD_SD)
+        .busy(beep_busy),.audio_pwm(),.drive_low(beep_low),.audio_sd(AUD_SD)
     );
 
     wire signed [15:0] maze_ax, maze_ay;

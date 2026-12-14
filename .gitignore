@@ -36,3 +36,12 @@ Thumbs.db
 
 # Published board-programming artifact
 !/bitstreams/system_top.bit
+
+/tools/boot/*.ltx
+
+# Prepared showcase assets shared with collaborators
+!/tools/boot/pack/frames.bin
+!/tools/boot/pack/pcm.bin
+!/tools/boot/pack/index.bin
+!/tools/boot/MyOS_showcase.bit
+!/tools/boot/MyOS_showcase.ltx

@@ -1,6 +1,6 @@
 # 仓库使用方法
 
-**当前交付状态（2026-12-12）：软件已重新构建，两份工程 mem 已成对更新；AXI/DDR2、Cache、AM DDR 图形及共享时钟缓冲修复已纳入源码。用户已重新生成位流，最新可烧录文件与配套报告位于 [bitstreams](bitstreams/README.md)，无需重新综合即可使用发布位流。图形启动界面和传感器迷宫仍待开发。**
+**当前版本（2026-12-14）：已整合同伴的倾斜迷宫、MyOS 启动展示、动态壁纸及音乐、JTAG 资源加载、about 和 type 初始化优化。最新源码及两份 MEM 已更新。tools/boot/MyOS_showcase.bit 为本日通过时序的展示版，尚未包含其后完成的 type 初始化优化，实板音画效果待确认。旧 bitstreams/system_top.bit 是 12 月 12 日版本。详细步骤见[操作说明书](当前版本操作说明书.md)和[开场加载说明](tools/boot/README.md)。**
 
 仓库地址：https://github.com/Reese-yskm/riscv-computer-system
 
@@ -17,7 +17,7 @@ cd riscv-computer-system
 
 使用 Vivado 2020.2 打开 `system/system.xpr`。本地盘符和目录可以自行选择，不要求与其他组员一致。
 
-首次打开时，如果时钟 IP 的生成文件缺失，在 IP Sources 中右键 `clk_wiz_sys`，选择 **Generate Output Products**。
+首次打开若提示 IP 生成文件缺失，生成 clk_wiz_ddr、boot_jtag 和 DDR Block Design 的 Output Products。系统 50 MHz 时钟由 RTL 中的 MMCM 产生。
 
 ## WSL 获取仓库
 

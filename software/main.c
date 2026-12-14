@@ -24,9 +24,11 @@ int main(void)
     putstr("Type ls for commands; man COMMAND for help.\n");
     putstr("SW15: 0=keyboard, 1=UART; serial 115200 8O1\n");
     putstr(uart_mode ? "Input: UART\n" : "Input: keyboard\n");
+    putstr("BTND: replay MyOS opening (JTAG pack)\n");
     line_editor_begin();
 
     for (;;) {
+        boot_button_poll();
         uint8_t serial_byte=0;
         int serial_valid=uart_try_get(&serial_byte);
         int keyboard_event=get_key_event();

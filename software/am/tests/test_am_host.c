@@ -141,6 +141,14 @@ static void test_ddr_backend(void)
     CHECK(config.width==800 && config.height==600 && config.vmemsz==(int)DDR_VIDEO_FRAME_BYTES);
     CHECK(ddr_writes==before);CHECK(am_graphics_is_ddr());
     memset((void *)(uintptr_t)DDR_VIDEO_DEFAULT_FB,0xa5,3u*DDR_VIDEO_SLOT_BYTES);
+    /* 底色只写一遍，准备时不切换显示；首帧显示后仍保持三槽一致。 */
+    before=ddr_writes;
+    for(unsigned i=0;i<800u*600u;++i) expected_ddr[i]=reference_color(0x2a0a29u);
+    CHECK(am_graphics_prepare_color(0x2a0a29u));
+    CHECK(ddr_writes-before==3u*600u*400u);
+    CHECK((video_regs[0x14u/4u]&6u)==0u);
+    check_ddr_frames();sync_ddr();check_ddr_frames();
+    CHECK(am_graphics_end());
     memset(expected_ddr,0,sizeof(expected_ddr));
     CHECK(am_graphics_prepare());CHECK((video_regs[0x14u/4u]&4u)==0);check_ddr_frames();
     uint32_t pixels[]={0xeeeeee,0xff0033,0x00cc33,0x2a0a29,0x1248ac,0x13579b};

@@ -13,6 +13,8 @@
 #include "eval.h"
 
 static int maze_calls;
+void boot_show(void) { putstr("replay\n"); }
+void show_about(void) { putstr("info\n"); }
 static char captured[200000];
 static unsigned int captured_count;
 static unsigned int checks;
@@ -101,13 +103,16 @@ int main(void)
     execute_expect("echo", "\n");
     execute_expect("  echo   42", "42\n");
     execute_expect("   ", "");
+    execute_expect("about","info\n");
+    execute_expect("boot","replay\n");
+    execute_expect("boot now","Usage: boot\n");
     execute_expect("maze", ""); check(maze_calls==1);
     execute_expect("maze extra", "Usage: maze\n"); check(maze_calls==1);
-    execute_expect("ls","ls  man  echo  hello  time  fib  uart  maze  crypt  type  bench  amtest  eval\n");
+    execute_expect("ls","ls  man  echo  hello  time  fib  uart  maze  crypt  type  bench  amtest  about  boot  eval\n");
     check(strstr(captured,"\033[0;36;40m")!=NULL);
     execute_expect("man fib","fib - manual\nUsage: fib N\nCalculate Fibonacci number, N=0..46.\nExample: fib 9\nResult: fib(9) = 34\n");
     check(strstr(captured,"\033[0;33;40m")!=NULL);
-    execute_expect("man","Usage: man COMMAND\nls  man  echo  hello  time  fib  uart  maze  crypt  type  bench  amtest  eval\n");
+    execute_expect("man","Usage: man COMMAND\nls  man  echo  hello  time  fib  uart  maze  crypt  type  bench  amtest  about  boot  eval\n");
     execute_expect("man fib extra","No manual entry. Use: man COMMAND; ls lists commands.\n");
     execute_expect("man missing","No manual entry. Use: man COMMAND; ls lists commands.\n");
     execute_expect("echoes 123","Unknown Command; use ls or man COMMAND.\n");

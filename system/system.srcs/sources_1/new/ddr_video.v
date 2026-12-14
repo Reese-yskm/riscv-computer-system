@@ -57,6 +57,7 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
     input wire m_rlast,
     input wire m_rvalid,
     output wire m_rready,
+    input wire [31:0] boot_status,boot_played,
     output wire display_active,
     output wire [3:0] vga_r,vga_g,vga_b,
     output wire hsync,vsync
@@ -159,6 +160,8 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
                     12'h034:begin rsp_rdata<={30'b0,front_slot};if(req_write)rsp_error<=1;end
                     12'h038:begin rsp_rdata<=present_count;if(req_write)rsp_error<=1;end
                     12'h03c:begin rsp_rdata<=32'h0012c000;if(req_write)rsp_error<=1;end
+                    12'h044,12'h048,12'h04c: rsp_rdata<=boot_status;
+                    12'h050:begin rsp_rdata<=boot_played;if(req_write)rsp_error<=1;end
                     12'h040:begin rsp_rdata<=3;if(req_write)rsp_error<=1;end
                     default:rsp_error<=1;
                 endcase

@@ -26,6 +26,20 @@ void console_set_color(uint8_t color)
     while (*s) uart_put_byte((uint8_t)*s++);
 }
 
+/* 两格实色背景，VGA 和串口共用相同的色序。 */
+void console_swatch(unsigned color)
+{
+    color &= 15u;
+    unsigned code=(color<8u?40u:100u)+(color&7u);
+    uart_put_byte(27); uart_put_byte('[');
+    if(code>=100u) uart_put_byte('1');
+    uart_put_byte((uint8_t)('0'+code/10u%10u));
+    uart_put_byte((uint8_t)('0'+code%10u)); uart_put_byte('m');
+    current_attr=(uint8_t)(color<<4);
+    putstr("  ");
+    console_set_color(CONSOLE_WHITE);
+}
+
 static void cursor_update(void)
 {
     *crow=row; *ccol=col;

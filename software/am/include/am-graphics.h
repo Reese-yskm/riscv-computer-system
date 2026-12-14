@@ -8,6 +8,8 @@
 /* prepare 选择 DDR/原显存并准备后台；show/sync 等待帧边界确认。
  * 正常 end 确认 DDR 停止后才返回，供终端恢复使用。 */
 bool am_graphics_prepare(void);
+/* 一次准备三槽的初始底色，完成之前保留字符终端。 */
+bool am_graphics_prepare_color(uint32_t rgb);
 bool am_graphics_show(void);
 bool am_graphics_end(void);
 bool am_graphics_ok(void);

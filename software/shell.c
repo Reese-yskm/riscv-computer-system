@@ -20,6 +20,8 @@ typedef struct {
     command_handler run;
 } command_entry;
 
+static void cmd_about(const char *args);
+static void cmd_boot(const char *args);
 static void cmd_ls(const char *args);
 static void cmd_man(const char *args);
 static void cmd_echo(const char *args);
@@ -59,6 +61,10 @@ static const command_entry commands[] = {
      "bench 10000", "PASS/FAIL, time, throughput and course reference score.", cmd_bench},
     {"amtest", "amtest", "Show AM platform and device capabilities.",
      "amtest", "TRM/IOE, GPU, input and timer configuration.", cmd_amtest},
+    {"about", "about", "Show MyOS and live board information.",
+     "about", "CPU, DDR, display and uptime.", cmd_about},
+    {"boot", "boot", "Replay the MyOS opening and wallpaper.",
+     "boot", "Press a key to return to this terminal.", cmd_boot},
     {"eval", "eval EXPRESSION", "32-bit integers, comparisons and short-circuit logic.",
      "eval (2+3)*4", "20  (0x00000014); division truncates toward zero.", cmd_eval}
 };
@@ -162,6 +168,14 @@ static void cmd_uart(const char *args)
     putstr("UART: 115200 8O1, polling, no flow control\nRX queued: ");
     print_uint32(levels & 0x7fu);
     putstr(", TX queued: "); print_uint32((levels>>8)&0x7fu); putch('\n');
+}
+static void cmd_about(const char *args)
+{
+    if (no_arguments(args,"about")) show_about();
+}
+static void cmd_boot(const char *args)
+{
+    if (no_arguments(args,"boot")) boot_show();
 }
 static void cmd_maze(const char *args)
 {

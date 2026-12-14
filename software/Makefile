@@ -9,7 +9,7 @@ ELF := $(OUT)/main.elf
 AM_SOURCES := $(wildcard am/platform/nexysa7/*.c) $(wildcard am/klib/*.c) $(wildcard am/assets/*.c) \
               $(wildcard am/apps/typing/*.c) $(wildcard am/apps/dhrystone/*.c)
 AM_OBJS := $(patsubst %.c,$(OUT)/%.o,$(AM_SOURCES))
-OBJS := main.o sys.o key.o uart.o shell.o maze.o editor.o input.o audio.o eval.o startup.o $(AM_OBJS)
+OBJS := main.o sys.o key.o uart.o shell.o about.o boot.o maze.o editor.o input.o audio.o eval.o startup.o $(AM_OBJS)
 
 ARCH := -march=rv32im -mabi=ilp32 -mcmodel=medany -mstrict-align \
         -mno-relax -msmall-data-limit=0
@@ -42,6 +42,8 @@ key.o: key.c sys.h
 uart.o: uart.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
 shell.o: shell.c sys.h am_apps.h eval.h
+	$(CC) $(CFLAGS) -c $< -o $@
+about.o boot.o: %.o: %.c sys.h ddr_video.h
 	$(CC) $(CFLAGS) -c $< -o $@
 maze.o: maze.c sys.h ddr_video.h
 	$(CC) $(CFLAGS) -c $< -o $@
