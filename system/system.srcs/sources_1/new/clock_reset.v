@@ -4,12 +4,12 @@
 // 系统时钟与复位管理
 //
 // 时钟结构：
-// 顶层缓冲后的 100 MHz 经 clk_wiz_sys 得到 50 MHz sys_clk。
+// The 100 MHz board clock feeds an MMCM that generates the 50 MHz sys_clk.
 // CPU、外设和旧字符显示使用 sys_clk；DDR VGA 使用独立的 40 MHz 时钟。
 //
 // 依赖 IP：
-// clk_wiz_sys，输入 100 MHz，输出 clk_out1 = 50 MHz。
-// 必须启用高电平 reset 端口及 locked 输出端口。
+// The internal MMCM receives 100 MHz and produces a buffered 50 MHz clock.
+// The lock output controls the system-reset synchronizer.
 //
 // 复位输入：
 // reset_btn 为高电平按下的板载按钮。
@@ -47,12 +47,19 @@ module clock_reset (
     // ========================================================
 
     // 输入缓冲由 system_top 统一提供，时钟 IP 使用 No_buffer。
-    clk_wiz_sys u_clk_wiz_sys (
-        .clk_in1  (CLK100MHZ),
-        .clk_out1 (sys_clk),
-        .reset    (1'b0),
-        .locked   (clock_locked)
+    // 100 MHz input, 1000 MHz VCO, 50 MHz system output.
+    // Keep this clock independent of cached Clocking Wizard products.
+    wire sys_clock_raw, feedback_raw, feedback;
+    MMCME2_BASE #(
+        .CLKIN1_PERIOD(10.0), .DIVCLK_DIVIDE(1),
+        .CLKFBOUT_MULT_F(10.0), .CLKOUT0_DIVIDE_F(20.0)
+    ) u_system_clock (
+        .CLKIN1(CLK100MHZ), .CLKFBIN(feedback), .CLKFBOUT(feedback_raw),
+        .CLKOUT0(sys_clock_raw), .LOCKED(clock_locked),
+        .RST(1'b0), .PWRDWN(1'b0)
     );
+    BUFG u_system_feedback (.I(feedback_raw), .O(feedback));
+    BUFG u_system_global (.I(sys_clock_raw), .O(sys_clk));
 
     // ========================================================
     // 时钟锁定状态转换为本时钟域的复位

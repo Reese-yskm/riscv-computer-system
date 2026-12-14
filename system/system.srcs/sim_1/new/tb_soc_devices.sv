@@ -217,6 +217,7 @@ module tb_soc_devices;
     wire [15:0] leds;
 
     gpio_device u_gpio_device (
+        .accel_xy(32'd0), .accel_sequence(32'd0),
         .beep_busy(1'b0),.beep_start(),
         `CONNECT_BUS(5),
         .switches (switches),

@@ -26,6 +26,7 @@ static char translate(unsigned int c, int sh)
     case 0x2e:return sh?'%':'5'; case 0x36:return sh?'^':'6';
     case 0x3d:return sh?'&':'7'; case 0x3e:return sh?'*':'8';
     case 0x46:return sh?'(':'9'; case 0x45:return sh?')':'0';
+    case 0x76:return '\x1b';
     case 0x0d:return '\t'; case 0x29:return ' '; case 0x5a:return '\n'; case 0x66:return '\b';
     case 0x4e:return sh?'_':'-'; case 0x55:return sh?'+':'=';
     case 0x54:return sh?'{':'['; case 0x5b:return sh?'}':']';

@@ -22,6 +22,7 @@
 int speed = 1;
 int typing_previous_count;
 static int pre_len = 0;
+static bool spawn_on_right;
 
 enum
 {
@@ -57,7 +58,11 @@ void new_char()
     if (!c->ch)
     {
       c->ch = (char)('A' + randint(0, 25));
-      c->x = randint(0, screen_w - CHAR_W);
+      /* Alternate screen halves while keeping the position random within each half. */
+      int last_x = screen_w - CHAR_W;
+      int midpoint = (last_x + 1) / 2;
+      c->x = spawn_on_right ? randint(midpoint, last_x) : randint(0, midpoint - 1);
+      spawn_on_right = !spawn_on_right;
       c->y = 32; // 上方预留像素统计栏。
       c->v = (screen_h - CHAR_H + 1) / randint(FPS * 3 / 2, FPS * 2) / speed;
       c->t = 0;
@@ -244,6 +249,7 @@ int am_typing_game(void)
   typing_previous_count=0;
   pre_len = 0; hit=miss=wrong=0; speed=1;
   srand((unsigned int)io_read(AM_TIMER_UPTIME).us);
+  spawn_on_right = (rand() & 1) != 0;
   
   printf("type a number to choose speed\n");
   printf("fast : 1\n");

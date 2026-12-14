@@ -292,6 +292,22 @@ int main(void)
         CHECK(*(volatile uint32_t *)DISP_CURSOR_CTRL==(DISP_CURSOR_ENABLE|DISP_CURSOR_BLINK));
     }
     memset(chars,0,sizeof(chars)); hit=miss=wrong=0; typing_previous_count=0;
+    /* Simulate repeated spawns and check the distribution on both display widths. */
+    extern int screen_w;
+    int saved_width=screen_w;
+    for (int width=640;width<=800;width+=160) {
+        screen_w=width;
+        int previous_half=-1;
+        for (int i=0;i<32;++i) {
+            game_logic_update(0);
+            CHECK(chars[0].ch && chars[0].x>=0 && chars[0].x<=width-8);
+            int half=chars[0].x>=(width-8+1)/2;
+            CHECK(half!=previous_half);
+            previous_half=half;
+            memset(chars,0,sizeof(chars));
+        }
+    }
+    screen_w=saved_width;
     chars[0]=(struct character){ .ch='A',.x=16,.y=40,.v=4,.t=0 };
     check_hit('A'); CHECK(hit==1 && chars[0].v<0);
     game_logic_update(1); render();

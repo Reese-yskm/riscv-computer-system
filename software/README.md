@@ -300,3 +300,15 @@ Error: expected a number or '('
 **当前交付状态（2026-12-12）：软件已重新构建，工程中的 instruction.mem 与 terminal_data.mem 已成对更新并与同一 ELF 校验一致，包含 eval、AM DDR 800×600/三帧绘图及终端恢复。工程和 IP 检查通过，尚未运行综合、实现或生成新位流；请用当前工程重新生成匹配位流后烧录。**
 
 本次 .text 为 31608 字节，BSS 结束 0x00114664；容量和保留栈边界检查通过。构建清单见 [firmware_manifest.json](firmware_manifest.json)，硬件自行综合烧录步骤见仓库根目录说明书。
+
+## 倾斜迷宫
+
+
+
+使用带 ADXL362 和 DDR2 VGA 的主工程位流，在 MyOS 输入 `maze`。开局把开发板水平放置，程序采样校准后显示迷宫。球从左下角出发，向一侧倾斜让球逐格移动，撞墙时停在原格。右上角为出口，通关时出现 WIN，Enter 重开，Esc 返回终端。使用串口终端时也可以用板载键盘的 Enter 和 Esc。
+
+
+
+迷宫使用 800×600 RGB444 DDR 显存，CPU 写不可缓存的 `0x87000000`。GPIO 的 `0x0040000c` 是加速度计样本序号，`0x00400010` 是打包的有符号 X/Y。重建时先运行本目录的 `make`，再更新主工程内的两份 RAM 镜像。在 `riscv-computer-system/system` 可用 `vivado -mode batch -source build_maze.tcl` 生成位流。
+
+可直接在主 `system/system.xpr` 生成 `system/system.runs/impl_1/system_top.bit`。批处理脚本使用同一个主工程，额外导出 `system/system.runs/impl_1/maze_vga_50mhz.bit`。

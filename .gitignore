@@ -17,6 +17,8 @@
 *.ltx
 *.xpr.lock
 
+/system/maze_fixed/
+
 # Software build output
 software/build/
 *.o

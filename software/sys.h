@@ -84,6 +84,7 @@ enum { KEY_LEFT=256, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_DELETE };
 int get_key_event(void);
 void keyboard_reset_state(void);
 char get_key(void);
+void maze_run(void);
 int serial_key_event(uint8_t byte, uint32_t now);
 void serial_keys_reset(void);
 void line_editor_begin(void);

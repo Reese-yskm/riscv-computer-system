@@ -95,6 +95,8 @@ module system_top #(
     output wire        VGA_VS,    // VGA 场同步，低有效
     output wire        AUD_PWM,   // A11：开漏音频输出
     output wire        AUD_SD,    // D12：音频输出使能
+    input wire ACL_MISO,
+    output wire ACL_SCLK, ACL_MOSI, ACL_CSN,
     output wire [12:0] DDR2_addr,
     output wire [2:0] DDR2_ba,
     output wire DDR2_cas_n,
@@ -1345,7 +1347,27 @@ module system_top #(
         .busy(beep_busy),.audio_pwm(AUD_PWM),.audio_sd(AUD_SD)
     );
 
+    wire signed [15:0] maze_ax, maze_ay;
+    wire maze_sample, maze_sensor_ok;
+    reg [31:0] maze_sequence, maze_xy;
+    always @(posedge sys_clk) begin
+        if (sys_reset) begin
+            maze_sequence <= 0;
+            maze_xy <= 0;
+        end else if (maze_sample) begin
+            maze_sequence <= maze_sequence == 32'hffffffff ? 32'd1 : maze_sequence + 1;
+            maze_xy <= {maze_ay, maze_ax};
+        end
+    end
+    accel_device #(.CLOCK_HZ(`SOC_SYS_CLK_HZ)) u_maze_accel (
+        .clk(sys_clk), .reset(sys_reset), .acl_miso(ACL_MISO),
+        .acl_sclk(ACL_SCLK), .acl_mosi(ACL_MOSI), .acl_csn(ACL_CSN),
+        .accel_x(maze_ax), .accel_y(maze_ay), .accel_z(),
+        .sample_valid(maze_sample), .sensor_ok(maze_sensor_ok), .id_error()
+    );
     gpio_device u_gpio_device (
+        .accel_xy(maze_xy),
+        .accel_sequence(maze_sensor_ok ? maze_sequence : 32'd0),
         .clk   (sys_clk),
         .reset (bus_reset),
 

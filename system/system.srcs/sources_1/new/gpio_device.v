@@ -32,6 +32,7 @@ module gpio_device (
     input  wire        clk,
     input  wire        reset,
 
+    input wire [31:0] accel_xy, accel_sequence,
     input  wire [15:0] switches,   // ∞Â‘ÿ≤¶¬Îø™πÿ ‰»Î
     output reg  [15:0] leds,      // ∞Â‘ÿ LED  ‰≥ˆ
 
@@ -113,7 +114,9 @@ module gpio_device (
     assign led_hit    = (reg_offset == LED_OFFSET);
 
     wire beep_hit = (reg_offset == BEEP_OFFSET);
-    assign register_hit = switch_hit || led_hit || beep_hit;
+    wire accel_seq_hit = reg_offset == 32'h0c;
+    wire accel_xy_hit = reg_offset == 32'h10;
+    assign register_hit = switch_hit || led_hit || beep_hit || accel_seq_hit || accel_xy_hit;
 
     assign request_error =
         !address_ok ||
@@ -145,6 +148,8 @@ module gpio_device (
     wire [31:0] selected_rdata;
 
     assign selected_rdata =
+        accel_seq_hit ? accel_sequence :
+        accel_xy_hit ? accel_xy :
         beep_hit ? {31'd0, beep_busy} :
         led_hit
         ? {16'd0, leds}

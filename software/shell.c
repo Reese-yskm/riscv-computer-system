@@ -28,6 +28,7 @@ static void cmd_time(const char *args);
 static void cmd_fib(const char *args);
 static void cmd_uart(const char *args);
 static void cmd_crypt(const char *args);
+static void cmd_maze(const char *args);
 static void cmd_type(const char *args);
 static void cmd_bench(const char *args);
 static void cmd_amtest(const char *args);
@@ -48,6 +49,8 @@ static const command_entry commands[] = {
      "fib 9", "fib(9) = 34", cmd_fib},
     {"uart", "uart", "Show UART configuration and queue counts.",
      "uart", "115200 8O1; RX and TX queued bytes.", cmd_uart},
+    {"maze", "maze", "Play the tilt maze on VGA.",
+     "maze", "Esc exits; Enter restarts after reaching the exit.", cmd_maze},
     {"crypt", "crypt", "LFSR demo; SW15=1, nonzero SW[7:0] key.",
      "crypt", "Raw transformed text; BTNU reloads, Ctrl+] exits.", cmd_crypt},
     {"type", "type", "AM falling-letter game; 1/2/3 speed, Esc exits.",
@@ -160,6 +163,11 @@ static void cmd_uart(const char *args)
     print_uint32(levels & 0x7fu);
     putstr(", TX queued: "); print_uint32((levels>>8)&0x7fu); putch('\n');
 }
+static void cmd_maze(const char *args)
+{
+    if (no_arguments(args, "maze")) maze_run();
+}
+
 static void cmd_crypt(const char *args)
 {
     if (no_arguments(args,"crypt")) uart_crypto_demo();

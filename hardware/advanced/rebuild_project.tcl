@@ -7,7 +7,6 @@ add_files [glob "$root/system/system.srcs/sources_1/new/*.v"]
 add_files "$root/system/system.srcs/sources_1/new/soc_defs.vh"
 add_files [glob "$root/system/system.srcs/sources_1/imports/*.mem"]
 add_files "$root/system/system.srcs/sources_1/imports/lab11/ascii_font.mem"
-add_files "$root/system/system.srcs/sources_1/ip/clk_wiz_sys/clk_wiz_sys.xci"
 add_files "$root/system/system.srcs/sources_1/ip/clk_wiz_ddr/clk_wiz_ddr.xci"
 add_files "$here/ddr_fabric/ddr_fabric.bd"
 add_files -fileset constrs_1 [glob "$root/system/system.srcs/constrs_1/imports/vivado/*.xdc"]
@@ -31,7 +30,7 @@ validate_bd_design
 save_bd_design
 generate_target all [get_files ddr_fabric.bd]
 # Both clock IPs use the single board input buffer in system_top.
-foreach n {clk_wiz_sys clk_wiz_ddr} {
+foreach n {clk_wiz_ddr} {
     set_property CONFIG.PRIM_SOURCE No_buffer [get_ips $n]
     generate_target all [get_ips $n]
 }
