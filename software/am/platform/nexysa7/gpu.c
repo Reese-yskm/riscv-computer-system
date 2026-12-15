@@ -275,7 +275,7 @@ static void background_store(unsigned offset,uint32_t value,unsigned bytes)
     for(unsigned slot=0;slot<3u;++slot)
         if(slot!=front_slot) store_ddr(slot,offset,value,bytes);
 }
-void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
+static void scene_row(int x,int y,const uint16_t *pixels,unsigned count,bool patch)
 {
     if(!prepared || gpu_fault || x<0 || (x&1) || y<0 ||
        y+1>=(ddr_backend?600:480) || x>(ddr_backend?800:640) ||
@@ -285,10 +285,22 @@ void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
         unsigned offset=(unsigned)y*DDR_VIDEO_STRIDE+(unsigned)x*2u;
         for(unsigned i=0;i<count;++i,offset+=4u) {
             uint32_t pair=pixels[i]|((uint32_t)pixels[i]<<16);
-            store_ddr(slot,offset,pair,4);
-            store_ddr(slot,offset+DDR_VIDEO_STRIDE,pair,4);
+            if(patch) {
+                background_store(offset,pair,4);
+                background_store(offset+DDR_VIDEO_STRIDE,pair,4);
+            } else {
+                store_ddr(slot,offset,pair,4);
+                store_ddr(slot,offset+DDR_VIDEO_STRIDE,pair,4);
+            }
         }
-        scene_pending=true;
+        if(patch) {
+            unsigned first=(unsigned)x,last=first+2u*count;
+            for(int row=y;row<=y+1;++row) {
+                if(first<dirty_left[row]) dirty_left[row]=(uint16_t)first;
+                if(last>dirty_right[row]) dirty_right[row]=(uint16_t)last;
+            }
+            dirty=true;
+        } else scene_pending=true;
     } else {
         volatile uint8_t *fb=(volatile uint8_t *)AM_GPU_FB_BASE+(unsigned)y*640u+(unsigned)x;
         for(unsigned i=0;i<count;++i) {
@@ -298,6 +310,14 @@ void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
             fb[640u+2u*i]=idx;fb[641u+2u*i]=idx;
         }
     }
+}
+void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
+{
+    scene_row(x,y,pixels,count,false);
+}
+void am_graphics_patch_row(int x,int y,const uint16_t *pixels,unsigned count)
+{
+    scene_row(x,y,pixels,count,true);
 }
 void am_gpu_draw(const AM_GPU_FBDRAW_T *draw)
 {

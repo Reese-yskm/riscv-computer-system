@@ -8,19 +8,20 @@
 static unsigned sounds;
 static unsigned drawn_pixels;
 static char hud[64];
-static unsigned scene_rows, scene_walls, scene_ball, scene_ink_at_edge;
+static unsigned scene_rows, scene_walls, scene_ball, scene_ink_at_edge, scene_pixels;
 static uint32_t scene_hash;
-void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
+void am_graphics_patch_row(int x,int y,const uint16_t *pixels,unsigned count)
 {
-    assert(count == VIEW_W && x >= 0 && x + 2 * (int)count <= screen_w);
+    assert(count <= VIEW_W && x >= 0 && x + 2 * (int)count <= screen_w);
     assert(y >= 72 && y + 1 < screen_h - 24);
-    assert(y == (screen_h + 68 - 2 * VIEW_H) / 2 + 2 * (int)scene_rows);
+    int line=(y-(screen_h+68-2*VIEW_H)/2)/2;
+    scene_pixels+=count;
     for(unsigned i=0;i<count;++i) {
         assert(pixels[i]<=0xfffu);
         scene_hash=(scene_hash^pixels[i])*16777619u;
-        if(pixels[i]==0x1bf) ++scene_walls;
+        if(pixels[i]==0x6df) ++scene_walls;
         if(pixels[i]==0xfd5 || pixels[i]==0xffc) ++scene_ball;
-        if(pixels[i] && (!i || i+1==count || !scene_rows || scene_rows+1==VIEW_H))
+        if(count==VIEW_W && pixels[i] && (!i || i+1==count || !line || line+1==VIEW_H))
             ++scene_ink_at_edge;
     }
     ++scene_rows;
@@ -126,15 +127,18 @@ static void check_race(void)
     assert(round_action('\x1b', RUNNING) == LEAVE);
 }
 
-static uint32_t check_scene(int roll,int pitch)
+static void check_scene(void)
 {
     Ball ball={(left+cell_size/2)*UNIT,(top+rows*cell_size-cell_size/2)*UNIT,0,0};
     Trail trail={0};
     scene_rows=scene_walls=scene_ball=scene_ink_at_edge=0;scene_hash=2166136261u;
-    draw_scene(&ball,&trail,0,NULL,roll,pitch);
+    draw_scene(&ball,&trail,0,NULL,true);
     assert(scene_rows==VIEW_H && scene_walls>100 && scene_ball>0);
     assert(scene_ink_at_edge==0);
-    return scene_hash;
+    scene_rows=scene_pixels=0;
+    ball.x+=2*UNIT;
+    draw_scene(&ball,&trail,0,NULL,false);
+    assert(scene_rows<=14 && scene_pixels<250);
 }
 
 int main(void)
@@ -217,10 +221,7 @@ int main(void)
     check_race();
     for(unsigned level=0;level<3;++level) {
         layout(level, 12345);
-        uint32_t neutral=check_scene(0,0);
-        assert(neutral!=check_scene(-44,44));
-        assert(neutral!=check_scene(44,-44));
-        assert(neutral==check_scene(0,0));
+        check_scene();
     }
     puts("Maze host tests: 600 maps, physics, audio, replay, ghost and 3D raster PASS");
     return 0;

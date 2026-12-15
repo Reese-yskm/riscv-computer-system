@@ -56,6 +56,13 @@ void vga_init(void)
     cursor_update();
 }
 
+void console_clear(void)
+{
+    const char *seq="\033[2J\033[H";
+    vga_init();
+    while (*seq) uart_put_byte((uint8_t)*seq++);
+}
+
 static void scroll(void)
 {
     unsigned int r,c;

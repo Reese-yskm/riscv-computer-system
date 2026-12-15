@@ -71,6 +71,7 @@ void console_set_color(uint8_t color);
 void shell_execute(const char *line);
 void shell_prompt(void);
 void vga_init(void);
+void console_clear(void);
 void console_app_save(void);
 void console_app_restore(void);
 void putch(char ch);
@@ -79,7 +80,7 @@ void putstr(const char *s);
 void print_int(int n);
 void print_uint32(uint32_t n);
 /* 普通字符沿用 ASCII，扩展按键使用独立事件值，不混入命令文本。 */
-enum { KEY_LEFT=256, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_DELETE };
+enum { KEY_LEFT=256, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_DELETE, KEY_CLEAR };
 #define EDIT_LINE_SIZE 128u
 #define EDIT_HISTORY_SIZE 8u
 int get_key_event(void);
