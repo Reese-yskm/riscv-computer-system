@@ -76,6 +76,12 @@ int main(void)
     (void)map_mmio(VGA_START,0x11000); (void)map_mmio(KEYBOARD_BASE,4096);
     (void)map_mmio(TIMER_BASE,4096);
     vga_init(); line_editor_begin();
+    typed("echo unfinished");
+    check(serial_key_event(12,0)==KEY_CLEAR);
+    check(!line_editor_feed(KEY_CLEAR));
+    expect_edit("echo unfinished",15);
+    check(strstr(captured,"\033[2J\033[H")!=NULL);
+    line_editor_begin();
     typed("echo ac"); line_editor_feed(KEY_LEFT); typed("b");
     expect_edit("echo abc",7);
     line_editor_feed(KEY_DELETE); expect_edit("echo ab",7);
@@ -123,7 +129,7 @@ int main(void)
     check(!serial_key_event(27,7)); check(!serial_key_event('O',8));
     check(serial_key_event('A',9)==KEY_UP);
     check(serial_key_event('\r',10)=='\n'); check(!serial_key_event('\n',11));
-    check(serial_key_event(127,12)=='\b'); check(!serial_key_event(12,13));
+    check(serial_key_event(127,12)=='\b'); check(serial_key_event(12,13)==KEY_CLEAR);
     check(!serial_key_event(27,14)); check(!serial_key_event('[',15));
     check(!serial_key_event('H',16)); /* Home not implemented. */
     check(!serial_key_event(27,20)); check(serial_key_event('e',200000)=='e');
@@ -131,6 +137,10 @@ int main(void)
     check(!scan(0xe0)); check(!scan(0xf0)); check(!scan(0x6b));
     check(!scan(0xe0)); check(scan(0x71)==KEY_DELETE);
     check(scan(0x0d)=='\t'); check(scan(0x1c)=='a');
+    check(!scan(0x14)); check(scan(0x4b)==KEY_CLEAR);
+    check(!scan(0xf0)); check(!scan(0x14)); check(scan(0x4b)=='l');
+    check(!scan(0xe0)); check(!scan(0x14)); check(scan(0x4b)==KEY_CLEAR);
+    keyboard_reset_state(); check(scan(0x4b)=='l');
     printf("Editor/input host tests: %u checks, PASS\n",checks);
     return 0;
 }

@@ -38,38 +38,38 @@ static void cmd_eval(const char *args);
 static void cmd_mario(const char *args);
 
 static const command_entry commands[] = {
-    {"ls", "ls", "List built-in commands (not files).",
-     "ls", "Names of all supported commands.", cmd_ls},
-    {"man", "man COMMAND", "Show a short command manual.",
-     "man fib", "Usage, description, example and result.", cmd_man},
-    {"echo", "echo [TEXT]", "Print text literally; numbers are supported.",
-     "echo Hello 2026", "Hello 2026 (no arithmetic or expansion).", cmd_echo},
-    {"hello", "hello", "Print the greeting.",
-     "hello", "Hello World!", cmd_hello},
-    {"time", "time", "Read the low 32 bits of the microsecond timer.",
-     "time", "Time(us, low32): N; wraps about every 71m35s.", cmd_time},
-    {"fib", "fib N", "Calculate Fibonacci number, N=0..46.",
-     "fib 9", "fib(9) = 34", cmd_fib},
-    {"uart", "uart", "Show UART configuration and queue counts.",
-     "uart", "115200 8O1; RX and TX queued bytes.", cmd_uart},
-    {"maze", "maze", "Play the tilt maze on VGA.",
-     "maze", "R or result Enter races the same map; N chooses a new map; Esc exits.", cmd_maze},
-    {"crypt", "crypt", "LFSR demo; SW15=1, nonzero SW[7:0] key.",
-     "crypt", "Raw transformed text; BTNU reloads, Ctrl+] exits.", cmd_crypt},
-    {"type", "type", "AM falling-letter game; 1/2/3 speed, Esc exits.",
-     "type", "Pixel game on VGA; return to the same terminal.", cmd_type},
-    {"bench", "bench [RUNS]", "Dhrystone; 100..1000000 runs, default 10000.",
-     "bench 10000", "PASS/FAIL, time, throughput and course reference score.", cmd_bench},
-    {"amtest", "amtest", "Show AM platform and device capabilities.",
-     "amtest", "TRM/IOE, GPU, input and timer configuration.", cmd_amtest},
-    {"mario", "mario [1|2|4]", "NES Super Mario Bros.; JTAG module required.",
-     "mario", "Arrows/WASD, J jump, K run, Enter start, Esc/Q exit.", cmd_mario},
     {"about", "about", "Show MyOS and live board information.",
      "about", "CPU, DDR, display and uptime.", cmd_about},
+    {"amtest", "amtest", "Show AM platform and device capabilities.",
+     "amtest", "TRM/IOE, GPU, input and timer configuration.", cmd_amtest},
+    {"bench", "bench [RUNS]", "Dhrystone; 100..1000000 runs, default 10000.",
+     "bench 10000", "PASS/FAIL, time, throughput and course reference score.", cmd_bench},
     {"boot", "boot", "Replay the MyOS opening and wallpaper.",
      "boot", "Press a key to return to this terminal.", cmd_boot},
+    {"crypt", "crypt", "LFSR demo; SW15=1, nonzero SW[7:0] key.",
+     "crypt", "Raw transformed text; BTNU reloads, Ctrl+] exits.", cmd_crypt},
+    {"echo", "echo [TEXT]", "Print text literally; numbers are supported.",
+     "echo Hello 2026", "Hello 2026 (no arithmetic or expansion).", cmd_echo},
     {"eval", "eval EXPRESSION", "32-bit integers, comparisons and short-circuit logic.",
-     "eval (2+3)*4", "20  (0x00000014); division truncates toward zero.", cmd_eval}
+     "eval (2+3)*4", "20  (0x00000014); division truncates toward zero.", cmd_eval},
+    {"fib", "fib N", "Calculate Fibonacci number, N=0..46.",
+     "fib 9", "fib(9) = 34", cmd_fib},
+    {"hello", "hello", "Print the greeting.",
+     "hello", "Hello World!", cmd_hello},
+    {"ls", "ls [-l]", "List commands or all command descriptions.",
+     "ls -l", "Each built-in command and its description.", cmd_ls},
+    {"man", "man COMMAND", "Show a short command manual.",
+     "man fib", "Usage, description, example and result.", cmd_man},
+    {"mario", "mario [1|2|4]", "NES Super Mario Bros.; JTAG module required.",
+     "mario", "Arrows/WASD, J jump, K run, Enter start, Esc/Q exit.", cmd_mario},
+    {"maze", "maze", "Play the tilt maze on VGA.",
+     "maze", "R or result Enter races the same map; N chooses a new map; Esc exits.", cmd_maze},
+    {"time", "time", "Read the low 32 bits of the microsecond timer.",
+     "time", "Time(us, low32): N; wraps about every 71m35s.", cmd_time},
+    {"type", "type", "AM falling-letter game; 1/2/3 speed, Esc exits.",
+     "type", "Pixel game on VGA; return to the same terminal.", cmd_type},
+    {"uart", "uart", "Show UART configuration and queue counts.",
+     "uart", "115200 8O1; RX and TX queued bytes.", cmd_uart}
 };
 
 static unsigned int command_count(void)
@@ -108,12 +108,23 @@ static int no_arguments(const char *args, const char *usage)
 
 static void cmd_ls(const char *args)
 {
-    unsigned int i;
-    if (!no_arguments(args, "ls")) return;
-    console_set_color(CONSOLE_CYAN);
-    for (i=0; i<command_count(); ++i) {
-        putstr(commands[i].name);
-        putstr(i+1u == command_count() ? "\n" : "  ");
+    int detailed = name_matches(args,"-l") && !*skip_spaces(args + 2);
+    if (!detailed && !no_arguments(args, "ls [-l]")) return;
+    for (unsigned i=0; i<command_count(); ++i) {
+        const char *name=commands[i].name;
+        unsigned padding=10;
+        console_set_color(CONSOLE_CYAN);
+        while (*name) { putch(*name++); --padding; }
+        if (!detailed && ((i+1u)%4u==0u || i+1u==command_count())) {
+            putch('\n');
+            continue;
+        }
+        while (padding--) putch(' ');
+        if (detailed) {
+            console_set_color(CONSOLE_WHITE);
+            putstr(commands[i].description);
+            putch('\n');
+        }
     }
     console_set_color(CONSOLE_WHITE);
 }

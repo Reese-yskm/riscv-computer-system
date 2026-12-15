@@ -21,7 +21,7 @@ int main(void)
     putstr("RV32IM MyOS\n");
     if(!text_ready) putstr("DDR display stop timeout; reset the board.\n");
     console_set_color(CONSOLE_WHITE);
-    putstr("Type ls for commands; man COMMAND for help.\n");
+    putstr("Type ls or ls -l; Ctrl+L clears the screen.\n");
     putstr("SW15: 0=keyboard, 1=UART; serial 115200 8O1\n");
     putstr(uart_mode ? "Input: UART\n" : "Input: keyboard\n");
     putstr("BTND: replay MyOS opening (JTAG pack)\n");

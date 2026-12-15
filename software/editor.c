@@ -77,6 +77,12 @@ static void complete(void)
 int line_editor_feed(int event)
 {
     if(!event) return 0;
+    if(event==KEY_CLEAR) {
+        console_clear();
+        console_edit_begin();
+        console_edit_render(line,length,position);
+        return 0;
+    }
     if(event=='\n' || event=='\r') {
         console_edit_finish(line,length); remember(); return 1;
     }

@@ -2,7 +2,7 @@
 
 /* ============================================================
  * 串口按键解码：ANSI CSI/SS3 方向键、Delete 与普通字符。
- * 不支持的控制序列整体丢弃，不执行 Home/End 或 Ctrl 快捷键。
+ * 不支持的控制序列整体丢弃，Ctrl+L 使用 ASCII 0x0C。
  * ESC 序列超时 100 ms 后恢复；CRLF 只提交一次。
  * ============================================================ */
 static unsigned int state, parameter, count;
@@ -39,6 +39,7 @@ int serial_key_event(uint8_t byte, uint32_t now)
     if(byte=='\n' && ignore_lf) { ignore_lf=0; return 0; }
     ignore_lf=(byte=='\r');
     if(byte=='\r' || byte=='\n') return '\n';
+    if(byte==12u) return KEY_CLEAR;
     if(byte==127u || byte==8u) return '\b';
     if(byte=='\t' || (byte>=32u && byte<=126u)) return (int)byte;
     return 0;

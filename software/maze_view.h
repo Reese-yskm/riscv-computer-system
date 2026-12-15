@@ -12,7 +12,9 @@ static ProjectedWall projected[MAX_WALLS];
 static uint16_t row_color[VIEW_W];
 static int32_t row_depth[VIEW_W];
 static Vertex wall_dx[2], wall_dy[2], wall_up;
-static int scene_x0, scene_y0, scene_scale, scene_pitch, scene_roll;
+static int scene_x0, scene_y0, scene_scale, span_first, span_end;
+static Marker previous_markers[TRAIL_POINTS + 3];
+static unsigned previous_count;
 
 static Vertex add(Vertex a, Vertex b)
 {
@@ -21,14 +23,9 @@ static Vertex add(Vertex a, Vertex b)
 
 static Vertex project_vector(int x, int y, int z)
 {
-    /* Rotate about the tray axes, then use a fixed axonometric camera.
-       The small-angle coefficients are Q8 and intentionally capped. */
-    int xx = x * 256 - scene_roll * z;
-    int yy = y * 256 - scene_pitch * z;
-    int zz = z * 256 + scene_roll * x + scene_pitch * y;
-    return (Vertex){(xx - yy) * scene_scale / 65536,
-                    ((xx + yy) * 7 - zz * 24) * scene_scale / 1048576,
-                    ((xx + yy) * 3 + zz * 4) / 256};
+    return (Vertex){(x - y) * scene_scale / 256,
+                    ((x + y) * 9 - z * 24) * scene_scale / 4096,
+                    (x + y) * 3 + z * 4};
 }
 
 static Vertex project(int x, int y, int z)
@@ -41,8 +38,8 @@ static Vertex project(int x, int y, int z)
 
 static void paint_interval(int x, int end, int depth, int step, uint16_t color)
 {
-    if (x < 0) { depth -= x * step; x = 0; }
-    end = low(end, VIEW_W);
+    if (x < span_first) { depth += (span_first - x) * step; x = span_first; }
+    end = low(end, span_end);
     for (; x < end; ++x, depth += step) {
         if (depth >= row_depth[x]) {
             row_depth[x] = depth;
@@ -103,29 +100,30 @@ static void paint_marker(const Marker *marker, int line)
 }
 
 static void draw_scene(const Ball *ball, const Trail *trail, uint32_t now,
-                       const Point *ghost, int roll, int pitch)
+                       const Point *ghost, bool full)
 {
-    scene_x0 = left + cols * cell_size / 2;
-    scene_y0 = top + rows * cell_size / 2;
-    scene_scale = 210 * 256 / ((cols + rows) * cell_size + 14);
-    scene_roll = roll;
-    scene_pitch = pitch;
-    int thick = 2 * (HALF_WALL + WALL_MARGIN);
-    wall_dx[0] = project_vector(cell_size + thick, 0, 0);
-    wall_dx[1] = project_vector(thick, 0, 0);
-    wall_dy[0] = project_vector(0, thick, 0);
-    wall_dy[1] = project_vector(0, cell_size + thick, 0);
-    wall_up = project_vector(0, 0, WALL_Z);
-    for (unsigned i = 0; i < wall_count; ++i) {
-        Box w = walls[i];
-        unsigned axis = w.x1 - w.x0 < w.y1 - w.y0;
-        Vertex base = project(w.x0 - WALL_MARGIN, w.y0 - WALL_MARGIN, 0);
-        int y = base.y, uy = wall_dx[axis].y, vy = wall_dy[axis].y;
-        int first = y + low(0, uy) + low(0, vy) + low(0, wall_up.y);
-        int end = y + high(0, uy) + high(0, vy) + high(0, wall_up.y);
-        projected[i] = (ProjectedWall){(int16_t)base.x, (int16_t)base.y,
-            (int16_t)base.depth, (uint8_t)clamp(first, 0, VIEW_H),
-            (uint8_t)clamp(end, 0, VIEW_H)};
+    if (full) {
+        previous_count = 0;
+        scene_x0 = left + cols * cell_size / 2;
+        scene_y0 = top + rows * cell_size / 2;
+        scene_scale = 210 * 256 / ((cols + rows) * cell_size + 14);
+        int thick = 2 * (HALF_WALL + WALL_MARGIN);
+        wall_dx[0] = project_vector(cell_size + thick, 0, 0);
+        wall_dx[1] = project_vector(thick, 0, 0);
+        wall_dy[0] = project_vector(0, thick, 0);
+        wall_dy[1] = project_vector(0, cell_size + thick, 0);
+        wall_up = project_vector(0, 0, WALL_Z);
+        for (unsigned i = 0; i < wall_count; ++i) {
+            Box w = walls[i];
+            unsigned axis = w.x1 - w.x0 < w.y1 - w.y0;
+            Vertex base = project(w.x0 - WALL_MARGIN, w.y0 - WALL_MARGIN, 0);
+            int y = base.y, uy = wall_dx[axis].y, vy = wall_dy[axis].y;
+            int first = y + low(0, uy) + low(0, vy) + low(0, wall_up.y);
+            int end = y + high(0, uy) + high(0, vy) + high(0, wall_up.y);
+            projected[i] = (ProjectedWall){(int16_t)base.x, (int16_t)base.y,
+                (int16_t)base.depth, (uint8_t)clamp(first, 0, VIEW_H),
+                (uint8_t)clamp(end, 0, VIEW_H)};
+        }
     }
     Vertex floor = project(left - 6, top - 6, TRAY_Z);
     Vertex floor_dx = project_vector(cols * cell_size + 12, 0, 0);
@@ -149,11 +147,24 @@ static void draw_scene(const Ball *ball, const Trail *trail, uint32_t now,
     int origin_x = (screen_w - 2 * VIEW_W) / 2;
     int origin_y = (screen_h + 68 - 2 * VIEW_H) / 2;
     for (int line = 0; line < VIEW_H; ++line) {
-        for (int j = 0; j < VIEW_W; ++j) {
+        span_first = full ? 0 : VIEW_W;
+        span_end = full ? VIEW_W : 0;
+        if (!full) {
+            for (unsigned i = 0; i < n + previous_count; ++i) {
+                const Marker *p = i < n ? &markers[i] : &previous_markers[i-n];
+                if (line < p->point.y-p->radius || line > p->point.y+p->radius) continue;
+                span_first = low(span_first, p->point.x-p->radius);
+                span_end = high(span_end, p->point.x+p->radius+1);
+            }
+            span_first = high(0, span_first);
+            span_end = low(VIEW_W, span_end);
+            if (span_first >= span_end) continue;
+        }
+        for (int j = span_first; j < span_end; ++j) {
             row_color[j] = 0;
             row_depth[j] = INT32_MIN;
         }
-        paint_box(floor, floor_dx, floor_dy, floor_up, line, 0x124, 0x036, 0x025);
+        paint_box(floor, floor_dx, floor_dy, floor_up, line, 0x012, 0x035, 0x024);
         paint_face(start, marker_dx, marker_dy, line, 0x37a);
         paint_face(exit, marker_dx, marker_dy, line, 0x395);
         for (unsigned i = 0; i < wall_count; ++i) {
@@ -161,11 +172,14 @@ static void draw_scene(const Ball *ball, const Trail *trail, uint32_t now,
             if (line < w.first || line >= w.end) continue;
             unsigned axis = walls[i].x1 - walls[i].x0 < walls[i].y1 - walls[i].y0;
             paint_box((Vertex){w.x, w.y, w.depth}, wall_dx[axis], wall_dy[axis],
-                      wall_up, line, 0x1bf, 0x079, 0x058);
+                      wall_up, line, 0x6df, 0x079, 0x046);
         }
         for (unsigned i = 0; i < n; ++i) paint_marker(&markers[i], line);
-        am_graphics_scene_row(origin_x, origin_y + 2 * line, row_color, VIEW_W);
+        am_graphics_patch_row(origin_x + 2 * span_first, origin_y + 2 * line,
+                              row_color + span_first, (unsigned)(span_end-span_first));
     }
+    previous_count = n;
+    for (unsigned i = 0; i < n; ++i) previous_markers[i] = markers[i];
 }
 
 #endif

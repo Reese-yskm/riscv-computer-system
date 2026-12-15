@@ -450,7 +450,7 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
     trail.count = 0;
     race->attempt->count = 0;
     record_point(race->attempt, 0, ball_point(&ball));
-    draw_scene(&ball, &trail, 0, ghost ? &old_ghost : NULL, 0, 0);
+    draw_scene(&ball, &trail, 0, ghost ? &old_ghost : NULL, true);
     clock_text(screen_w - 128, 16, "TIME", 0);
     tuning_info(&physics);
     if (!am_graphics_show()) return LEAVE;
@@ -460,7 +460,7 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
     clock_text(screen_w - 128, 40, "LOAD", load_us);
     uint32_t tick = begin, frame = begin, last_sample = begin;
     uint32_t last_sound = begin - IMPACT_US;
-    int tx = 0, ty = 0, roll = 0, pitch = 0;
+    int tx = 0, ty = 0;
     bool tuning_changed = false;
     RoundResult result = RUNNING;
     while (am_graphics_ok()) {
@@ -496,11 +496,8 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
             Point ghost_pos = ghost ? replay_point(ghost, elapsed) : old_ghost;
             if (moved) trail_add(&trail, px, py, frame);
             trail_expire(&trail, now);
-            int roll_goal = -tx / 45, pitch_goal = -ty / 45;
-            roll += (roll_goal - roll) / 3 + ((roll_goal > roll) - (roll_goal < roll));
-            pitch += (pitch_goal - pitch) / 3 + ((pitch_goal > pitch) - (pitch_goal < pitch));
             uint32_t draw_started = *timer;
-            draw_scene(&ball, &trail, now, ghost ? &ghost_pos : NULL, roll, pitch);
+            draw_scene(&ball, &trail, now, ghost ? &ghost_pos : NULL, false);
             uint32_t draw_us = *timer - draw_started;
             if (draw_us > peak_draw_us) peak_draw_us = draw_us;
             px = x; py = y;

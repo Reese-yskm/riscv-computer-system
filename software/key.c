@@ -4,6 +4,7 @@
    HEAD is CPU-consumer pointer; TAIL is hardware-producer pointer.
    Each scan-code slot is 4 bytes at KEYBOARD_BASE+0x100. */
 static int shift_down, caps_lock, break_prefix, extended_prefix;
+static unsigned ctrl_down;
 
 static char translate(unsigned int c, int sh)
 {
@@ -48,6 +49,11 @@ int get_key_event(void)
 
     if (code==0xe0u) { extended_prefix=1; return 0; }
     if (code==0xf0u) { break_prefix=1; return 0; }
+    if (code==0x14u) {
+        unsigned side=extended_prefix?2u:1u;
+        if (break_prefix) ctrl_down&=~side; else ctrl_down|=side;
+        break_prefix=0; extended_prefix=0; return 0;
+    }
     if (code==0x12u || code==0x59u) {
         shift_down=!break_prefix; break_prefix=0; extended_prefix=0; return 0;
     }
@@ -65,6 +71,7 @@ int get_key_event(void)
     if (break_prefix) { break_prefix=0; return 0; }
     {
         char ch=translate(code,shift_down);
+        if (ctrl_down && code==0x4bu) return KEY_CLEAR;
         if (ch>='a' && ch<='z' && caps_lock) ch=(char)(ch-'a'+'A');
         else if (ch>='A' && ch<='Z' && caps_lock) ch=(char)(ch-'A'+'a');
         return ch;
@@ -82,5 +89,5 @@ char get_key(void)
  * Caps Lock 保留终端之前的逻辑状态，避免陈旧断码影响下一条命令。 */
 void keyboard_reset_state(void)
 {
-    shift_down=0; break_prefix=0; extended_prefix=0;
+    shift_down=0; ctrl_down=0; break_prefix=0; extended_prefix=0;
 }
