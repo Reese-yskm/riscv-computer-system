@@ -4,9 +4,13 @@
 
 ## 构建
 
-当前版本在 Nexys A7-100T 上已通过综合，布局前 DRC 报 `UTLZ-1`。实现需要 273 个 RAMB18 等效位置，器件有 270 个。当前提交尚无可烧录的硬件 NROM 位流。
+旧版本综合完成后在布局前触发 `UTLZ-1`，占用 273 个 RAMB18 等效位置，目标只有 270 个。修正后把两帧缓冲最后 4096 个 36 位字放进 LUTRAM，其余 16384 个字留在 BRAM。两帧的尺寸、每字六个像素和读出延迟保持一致。
 
-本次两份 BRAM 初始镜像已更新。重新打开 `system/system.xpr`，确认 Design Sources 中有 `nes_hardware`，复位旧的综合运行，再执行 **Generate Bitstream**。生成后检查布线报告的 Setup 和 Hold 时序以及 BRAM 用量。GUI 的位流在 `system/system.runs/impl_1/system_top.bit`。
+释放 BRAM 后，将 CHR 图块存储改为双时钟 BRAM。50 MHz 卡带上传端和 VGA 域的 PPU 读取端使用独立端口，卡带上传依然只在 NES 停止时开启。
+
+Vivado 2020.2 已完成综合、布局布线和位流生成，最终 BRAM 用量为 **134/135 个 Tile**，建立裕量 **+0.922 ns**，保持裕量 **+0.021 ns**，布线错误为 0。XSim 用合成卡带验证 CPU、手柄、两类帧缓存的像素读回、音频输出和退出。小组已确认在实板加载并运行成功。实板记录未附位流哈希或单独的帧率测量。 [验收结果](../../README.md#5-验证结果与证据)
+
+工程附带配套的两份 BRAM 初始镜像。使用 GUI 构建时，打开 `system/system.xpr`，确认 Design Sources 中有 `nes_hardware`，复位旧的综合运行，再执行 **Generate Bitstream**。生成后检查布线报告的 Setup 和 Hold 时序以及 BRAM 用量。GUI 的位流在 `system/system.runs/impl_1/system_top.bit`。
 
 如果当前打开的工程里 `u_nes` 仍显示问号，先在 Vivado Tcl Console 运行下面的命令，看到 `NES source registration OK` 后继续生成位流。
 
@@ -27,7 +31,7 @@ reset_run synth_1
 
 ## 加载与操作
 
-在 Hardware Manager 烧录本轮生成的 bit，选同一次构建的 .ltx，刷新后确认出现 `hw_axi`。将 SW14 拨到 0，等待 DDR 就绪。在 Vivado Tcl Console 粘贴下面的命令，将第一行换成自己已有的 `.nes` 卡带镜像。
+在 Hardware Manager 烧录本轮生成的 bit，选同一次构建的 .ltx，刷新后确认出现 `hw_axi`。将 SW14 拨到 0，等待 DDR 就绪。在 Vivado Tcl Console 粘贴下面的命令，把两行分别替换为本机的 `.nes` 卡带路径和仓库内的 Tcl 脚本路径。
 
 ```tcl
 set ::myos_nes_rom {F:/path/to/your-cartridge.nes}

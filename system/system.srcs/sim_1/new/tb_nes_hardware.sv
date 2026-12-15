@@ -19,15 +19,29 @@ module tb_nes_hardware;
 
     integer packed_words=0;
     integer raster_pixels=0;
+    integer tail_writes=0;
+    integer tail_reads=0;
     integer source_pixel;
+    reg [35:0] recorded_words[0:20479];
+    reg [35:0] expected_word;
+    reg check_word=0;
     reg [15:0] audio_min=16'hffff,audio_max=0;
     always @(posedge pixel_clk) begin
-        if(dut.push_pixel && dut.pack_index==5) packed_words<=packed_words+1;
+        if(check_word && dut.word_q!==expected_word)
+            $fatal(1,"Frame bank returned the wrong packed RGB indices");
+        check_word<=active && dut.inside_image;
+        if(dut.push_pixel && dut.pack_index==5) begin
+            packed_words<=packed_words+1;
+            if(dut.write_word>=16384) tail_writes<=tail_writes+1;
+            recorded_words[dut.write_word]<={dut.color,dut.pack};
+        end
         if(active && dut.inside_image) begin
+            expected_word<=recorded_words[dut.read_addr];
             source_pixel=(dut.dy/2)*256+dut.dx/2;
             if(dut.read_word!==source_pixel/6 || dut.read_pixel!==source_pixel%6)
                 $fatal(1,"Packed raster addressing mismatch at (%0d,%0d)",dut.dx,dut.dy);
             raster_pixels<=raster_pixels+1;
+            if(dut.read_addr>=16384) tail_reads<=tail_reads+1;
         end
         if(dut.image_q && $isunknown(rgb)) $fatal(1,"Undefined visible RGB");
         if(active && dut.dot) begin
@@ -51,6 +65,10 @@ module tb_nes_hardware;
         upload(36,8'ha9);upload(37,8'h08);upload(38,8'h8d);upload(39,8'h03);upload(40,8'h40);
         upload(41,8'h4c);upload(42,8'h29);upload(43,8'h80);
         upload(32764,0);upload(32765,8'h80);
+        upload(32768,8'h3c);
+        upload(40959,8'hc3);
+        if(dut.chr[0]!==8'h3c || dut.chr[8191]!==8'hc3)
+            $fatal(1,"CHR upload address boundary");
         @(negedge sys_clk);write_data=1;pad_write=1;
         @(negedge sys_clk);pad_write=0;write_data=5;control_write=1;
         @(negedge sys_clk);control_write=0;
@@ -59,6 +77,8 @@ module tb_nes_hardware;
         if(dut.work[2048]!==8'ha5 || dut.work[2049]!==8'h01) $fatal(1,"CPU/controller check failed");
         if(packed_words<10240) $fatal(1,"Incomplete frame became visible");
         wait(raster_pixels==2*512*480);
+        if(tail_writes<4096 || tail_reads<4096*6*4)
+            $fatal(1,"Frame tail bank coverage: writes=%0d reads=%0d",tail_writes,tail_reads);
         if(audio_min>=audio_max) $fatal(1,"No changing APU samples");
         $display("APU sample range %04x..%04x",audio_min,audio_max);
         @(negedge sys_clk);write_data=0;control_write=1;

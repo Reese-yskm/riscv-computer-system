@@ -47,3 +47,6 @@ Thumbs.db
 !/tools/boot/MyOS_showcase.ltx
 
 /software/mario/build/
+
+# Local cartridge used for hardware testing
+/mario.nes

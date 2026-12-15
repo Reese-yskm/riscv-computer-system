@@ -21,7 +21,9 @@ module nes_hardware(
     wire upload=cartridge_write && !request_run && status==0;
     wire [15:0] upload_addr=write_data[23:8];
     (* ram_style="block" *) reg [7:0] prg[0:32767];
-    (* ram_style="distributed" *) reg [7:0] chr[0:8191];
+    // A dual-clock BRAM keeps the system-domain loader port separate
+    // from synchronous PPU reads. Upload is disabled while NES runs.
+    (* ram_style="block" *) reg [7:0] chr[0:8191];
     always @(posedge sys_clk) begin
         if(sys_reset) begin
             request_run<=0; mirror_vertical<=0; prg_32k<=0; pad<=0;
@@ -105,8 +107,10 @@ module nes_hardware(
         .memory_write(write_mem),.memory_dout(memory_dout),
         .cycle(dot_x),.scanline(dot_y),.dbgadr(),.dbgctr());
 
-    // Pack six 6-bit pixels per RAMB36 word to fit both 256x240 buffers.
-    (* ram_style="block" *) reg [35:0] frames[0:20479];
+    // Pack six pixels per word. The final 4096 words use LUTRAM so
+    // the combined MyOS/NES design fits the Artix-7 block RAM budget.
+    (* ram_style="block" *) reg [35:0] frame_bram[0:16383];
+    (* ram_style="distributed" *) reg [35:0] frame_lutram[0:4095];
     reg front, pending, capture;
     reg [14:0] write_word;
     reg [2:0] pack_index;
@@ -130,7 +134,9 @@ module nes_hardware(
     wire [13:0] read_word=first_column?row_word:scan_word;
     wire [2:0] read_pixel=first_column?row_lane:scan_lane;
     wire [14:0] read_addr=(front?15'd10240:15'd0)+{1'b0,read_word};
-    reg [35:0] word_q;
+    reg [35:0] bram_q,lutram_q;
+    reg tail_q;
+    wire [35:0] word_q=tail_q?lutram_q:bram_q;
     reg [2:0] pixel_q;
     reg image_q;
     // NES system palette. Entry 0 occupies the lowest 15 bits.
@@ -173,9 +179,15 @@ module nes_hardware(
                 end
             end
         end
-        if(inside_image) word_q<=frames[read_addr];
-        if(push_pixel && pack_index==5)
-            frames[write_word]<={color,pack};
+        if(inside_image) begin
+            tail_q<=read_addr[14];
+            if(read_addr[14]) lutram_q<=frame_lutram[read_addr[11:0]];
+            else bram_q<=frame_bram[read_addr[13:0]];
+        end
+        if(push_pixel && pack_index==5) begin
+            if(write_word[14]) frame_lutram[write_word[11:0]]<={color,pack};
+            else frame_bram[write_word[13:0]]<={color,pack};
+        end
     end
 
     always @(posedge pixel_clk) begin

@@ -1,8 +1,12 @@
 # MyOS 开场资源
 
+结项版的烧录和开场演示入口见[上板步骤](../../README.md#上板)。同目录的 `MyOS_showcase.bit` 和 `.ltx` 用于复现早期展示版。
+
+## 早期展示版
+
 从 GitHub 拉取完整仓库，在 Vivado 2020.2 Hardware Manager 用 MyOS_showcase.bit 和同名 .ltx 烧录开发板。在已配置好展示版 FPGA 的 Hardware Manager 中选中设备，等待 DDR 就绪，回到普通终端，执行 `source {F:/DigitalDesign/riscv-computer-system/tools/boot/load.tcl}`。若使用解压包，请替换为解压后的 load.tcl 绝对路径，保留旁边的 pack 文件夹。此命令只加载资源，不执行烧录。当前固件首次检测到资源就绪后会自动播放静音开场和一轮动态壁纸。播完或按键进入图形桌面，进入时音乐停止。方向键选应用，Enter 打开。Terminal 每次打开一个新会话，终端 Esc 回桌面，桌面 Esc 重播壁纸。BTND 或 boot 重播完整开场。正常加载无需读卡器或 SD 卡。
 
-现有 MyOS_showcase.bit 可搭配串口加载的新版固件使用。最新两份 MEM 包含图形启动器和 type 初始化优化，具体升级命令见[操作说明书](../../当前版本操作说明书.md#使用现有位流更新图形启动器)。启动器的切换和响应速度待实板验证。
+若需复现早期展示版通过串口升级图形启动器和 type 的过程，见[对应版本的操作记录](../../README.md#使用现有位流更新图形启动器)。
 
 ## 资源生成
 
