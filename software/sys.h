@@ -25,7 +25,9 @@
 #define GPIO_BASE          0x00400000u
 #define AUDIO_BEEP_ADDR    (GPIO_BASE + 0x08u) /* 写 1 触发，读 bit0 忙 */
 void audio_unknown_command(void);
+enum { SFX_IMPACT=1, SFX_WIN, SFX_TYPE_HIT, SFX_TYPE_WRONG, SFX_TYPE_MISS, SFX_STOP=7 };
 void audio_maze_impact(void);
+void audio_game_effect(unsigned effect);
 #define TIMER_BASE         0x00500000u
 #define TIMER_LOW_ADDR     (TIMER_BASE + 0x00u)
 

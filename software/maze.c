@@ -9,6 +9,7 @@ enum { UNIT = 256, RADIUS = 7, HALF_WALL = 2, STEP_US = 10000, FRAME_US = 33333 
 enum { BACK = 0x000000, LIGHT = 0xeeeeee, WALL = 0x88bbff,
        START = 0x225588, BALL = 0xffff66, GHOST = 0x44ddff, GHOST_RADIUS = 6 };
 enum { TRAIL_POINTS = 8, TRAIL_US = 240000, IMPACT_US = 150000 };
+enum { PANEL = 0x0d2233, PANEL_EDGE = 0x2a687e, PANEL_MUTED = 0x9bc9dd };
 enum { TRACE_US = 100000, TRACE_LIMIT = 300000000, TRACE_POINTS = TRACE_LIMIT / TRACE_US + 1 };
 typedef enum { RUNNING, CLEARED, CRASHED } RoundResult;
 typedef enum { LEAVE, RETRY, NEW_MAP, KEEP_PLAYING } RoundAction;
@@ -206,6 +207,8 @@ static int velocity(int v, int tilt, int friction)
 
 static int rebound(int speed, int bounce)
 {
+    /* Full restitution keeps even slow impacts elastic. */
+    if (bounce == 100) return -speed;
     return speed > -UNIT/4 && speed < UNIT/4 ? 0 : -speed * bounce / 100;
 }
 
@@ -404,7 +407,18 @@ static void clock_text(int x, int y, const char *name, uint32_t elapsed)
     label[8] = (char)('0' + centis / 100u % 10u);
     label[10] = (char)('0' + centis / 10u % 10u);
     label[11] = (char)('0' + centis % 10u);
-    am_graphics_text(x, y, label, LIGHT, BACK);
+    am_graphics_text(x, y, label, name[0]=='T' ? BALL : LIGHT, PANEL);
+}
+
+static void card(int x,int y,int width,int height)
+{
+    rect((Box){x,y,x+width,y+height},PANEL_EDGE);
+    rect((Box){x+1,y+1,x+width-1,y+height-1},PANEL);
+}
+
+static void panel_text(int x,int y,const char *s)
+{
+    am_graphics_text(x,y,s,LIGHT,PANEL);
 }
 
 static void race_info(const Race *race)
@@ -412,9 +426,9 @@ static void race_info(const Race *race)
     const char hex[] = "0123456789ABCDEF";
     char map[] = "MAP: 00000000";
     for (unsigned i = 0; i < 8; ++i) map[5 + i] = hex[(race->seed >> (28 - 4 * i)) & 15u];
-    text(56, map);
+    panel_text(24,56,map);
     if (race->best) clock_text(168, 56, "BEST", race->best->time);
-    else am_graphics_text(168, 56, "BEST: NO TIME", LIGHT, BACK);
+    else panel_text(168,56,"BEST: NO TIME");
 }
 
 static void tuning_info(const Physics *physics)
@@ -425,23 +439,26 @@ static void tuning_info(const Physics *physics)
     label[14] = (char)('0' + physics->bounce % 10);
     label[36] = (char)('0' + physics->friction / 10);
     label[37] = (char)('0' + physics->friction % 10);
-    text(screen_h - 24, label);
-    if (physics->practice) am_graphics_text(320, 16, "PRACTICE", BALL, BACK);
+    panel_text(24,screen_h-24,label);
+    if (physics->practice) am_graphics_text(304, 16, "PRACTICE", BALL, PANEL);
 }
 
 static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, uint32_t selected_at)
 {
     Physics physics = {DEFAULT_BOUNCE, DEFAULT_FRICTION, false};
     layout(race->level, race->seed);
-    page();
-    rect((Box){320, 16, 384, 32}, BACK);
-    rect((Box){24, screen_h - 24, screen_w, screen_h - 8}, BACK);
-    am_graphics_text(128, 16, levels[race->level].name, LIGHT, BACK);
-    am_graphics_text(200, 16, race->challenge ? "NO HIT" : "NORMAL RULES", LIGHT, BACK);
-    text(40, "R: SAME MAP    N: NEW MAP    ESC: EXIT");
+    rect((Box){24,56,312,168},BACK);
+    card(16,8,380,71);
+    card(screen_w-164,8,148,56);
+    card(16,screen_h-30,398,29);
+    card(screen_w-206,screen_h-30,190,29);
+    panel_text(24,16,"TILT MAZE");
+    am_graphics_text(128,16,levels[race->level].name,PANEL_MUTED,PANEL);
+    am_graphics_text(200,16,race->challenge ? "NO HIT" : "NORMAL RULES",PANEL_MUTED,PANEL);
+    panel_text(screen_w-198,screen_h-24,"R RETRY  N NEW  ESC");
     race_info(race);
     const Trace *ghost = race->best && race->best->time <= TRACE_LIMIT ? race->best : NULL;
-    if (ghost) am_graphics_text(320, 56, "CYAN: BEST GHOST", GHOST, BACK);
+    if (ghost) am_graphics_text(24, 36, "CYAN: BEST GHOST", GHOST, PANEL);
 
     int px = left + cell_size / 2, py = top + rows * cell_size - cell_size / 2;
     Ball ball = {px * UNIT, py * UNIT, 0, 0};
@@ -451,13 +468,13 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
     race->attempt->count = 0;
     record_point(race->attempt, 0, ball_point(&ball));
     draw_scene(&ball, &trail, 0, ghost ? &old_ghost : NULL, true);
-    clock_text(screen_w - 128, 16, "TIME", 0);
+    clock_text(screen_w - 156, 16, "TIME", 0);
     tuning_info(&physics);
     if (!am_graphics_show()) return LEAVE;
 
     const uint32_t begin = *timer;
     load_us = begin - selected_at;
-    clock_text(screen_w - 128, 40, "LOAD", load_us);
+    clock_text(screen_w - 156, 40, "LOAD", load_us);
     uint32_t tick = begin, frame = begin, last_sample = begin;
     uint32_t last_sound = begin - IMPACT_US;
     int tx = 0, ty = 0;
@@ -485,6 +502,7 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
             record_point(race->attempt, tick - begin, ball_point(&ball));
             impact_sound(impact, race->challenge, now, &last_sound);
             result = round_result(&ball, impact, race->challenge);
+            if (result == CLEARED) audio_game_effect(SFX_WIN);
             if (result != RUNNING) break;
         }
 
@@ -501,23 +519,23 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
             uint32_t draw_us = *timer - draw_started;
             if (draw_us > peak_draw_us) peak_draw_us = draw_us;
             px = x; py = y;
-            clock_text(screen_w - 128, 16, "TIME", elapsed);
+            clock_text(screen_w - 156, 16, "TIME", elapsed);
             if (tuning_changed) {
                 tuning_info(&physics);
                 tuning_changed = false;
             }
             if (result != RUNNING)
-                rect((Box){24, screen_h - 24, screen_w, screen_h - 8}, BACK);
+                rect((Box){18, screen_h - 27, 412, screen_h - 3}, PANEL);
             if (save_best(race, result, elapsed, ball_point(&ball), physics.practice)) {
                 race_info(race);
-                text(screen_h - 24, "NEW BEST   ENTER: RACE AGAIN   N: NEW MAP");
+                panel_text(24,screen_h - 24, "NEW BEST   ENTER: RACE AGAIN");
             } else if (result != RUNNING) {
                 if (result == CLEARED && physics.practice)
-                    text(screen_h - 24, "PRACTICE CLEARED   ENTER: RACE AGAIN   N: NEW MAP");
+                    panel_text(24,screen_h - 24, "PRACTICE CLEARED   ENTER: AGAIN");
                 else if (result == CLEARED)
-                    text(screen_h - 24, "MAZE CLEARED   ENTER: RACE AGAIN   N: NEW MAP");
+                    panel_text(24,screen_h - 24, "MAZE CLEARED   ENTER: RACE AGAIN");
                 else
-                    text(screen_h - 24, "WALL HIT   ENTER: RETRY   N: NEW MAP");
+                    panel_text(24,screen_h - 24, "WALL HIT   ENTER: RETRY");
             }
             if (!am_graphics_show()) return LEAVE;
             frame = now;
@@ -560,6 +578,7 @@ void maze_run(void)
             if (!am_graphics_prepare()) break;
         }
     }
+    audio_game_effect(SFX_STOP);
     bool stopped = am_platform_end();
     console_app_restore();
     putstr("Maze us: menu "); print_uint32(menu_us);

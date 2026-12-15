@@ -4,6 +4,7 @@
  * 保留下落、命中反弹、漏字/误击统计及三档速度。
  * 本板适配：可反复调用、动态分辨率、DDR 多帧、像素 HUD 和终端返回。
  * ============================================================ */
+#include "sys.h"
 #include <am.h>
 #include <klib.h>
 #include <klib-macros.h>
@@ -97,6 +98,7 @@ void game_logic_update(int frame)
         if (c->y + CHAR_H >= screen_h)
         {
           miss++;
+          audio_game_effect(SFX_TYPE_MISS);
           c->v = 0;
           c->y = screen_h - CHAR_H;
           c->t = FPS;
@@ -177,10 +179,12 @@ void check_hit(char ch)
   if (m == -1)
   {
     wrong++;
+    audio_game_effect(SFX_TYPE_WRONG);
   }
   else
   {
     hit++;
+    audio_game_effect(SFX_TYPE_HIT);
     chars[m].v = -(screen_h - CHAR_H + 1) / (FPS);
   }
 }
@@ -315,6 +319,7 @@ int am_typing_game(void)
   }
 
 ret:
+  audio_game_effect(SFX_STOP);
   if(!am_graphics_end()) result=1;
   putch('\n');
   return result;

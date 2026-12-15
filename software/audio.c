@@ -12,6 +12,12 @@ void audio_unknown_command(void)
 /* Reuse the asynchronous board tone and leave any in-flight tone alone. */
 void audio_maze_impact(void)
 {
-    volatile uint32_t *const beep = (volatile uint32_t *)AUDIO_BEEP_ADDR;
-    if (!(*beep & 1u)) *beep = 1u;
+    audio_game_effect(SFX_IMPACT);
+}
+
+void audio_game_effect(unsigned effect)
+{
+    volatile uint32_t *const audio=(volatile uint32_t *)AUDIO_BEEP_ADDR;
+    if(*audio & 2u) *audio=(effect<<1)|1u;
+    else if(effect==SFX_IMPACT && !(*audio & 1u)) *audio=1u;
 }

@@ -10,18 +10,22 @@ static unsigned drawn_pixels;
 static char hud[64];
 static unsigned scene_rows, scene_walls, scene_ball, scene_ink_at_edge, scene_pixels;
 static uint32_t scene_hash;
-void am_graphics_patch_row(int x,int y,const uint16_t *pixels,unsigned count)
+static uint16_t image[VIEW_H][VIEW_W], partial[VIEW_H][VIEW_W];
+void am_graphics_native_span(int x,int y,const uint16_t *pixels,unsigned count)
 {
-    assert(count <= VIEW_W && x >= 0 && x + 2 * (int)count <= screen_w);
-    assert(y >= 72 && y + 1 < screen_h - 24);
-    int line=(y-(screen_h+68-2*VIEW_H)/2)/2;
+    assert(count <= (unsigned)view_w && x >= 0 && x + (int)count <= screen_w);
+    assert(y >= 72 && y < screen_h - 24);
+    int line=y-(screen_h+68-view_h)/2;
+    int col=x-(screen_w-view_w)/2;
+    assert(line>=0 && line<view_h && col>=0 && col+(int)count<=view_w);
+    memcpy(&image[line][col],pixels,count*sizeof(*pixels));
     scene_pixels+=count;
     for(unsigned i=0;i<count;++i) {
         assert(pixels[i]<=0xfffu);
         scene_hash=(scene_hash^pixels[i])*16777619u;
         if(pixels[i]==0x6df) ++scene_walls;
         if(pixels[i]==0xfd5 || pixels[i]==0xffc) ++scene_ball;
-        if(count==VIEW_W && pixels[i] && (!i || i+1==count || !line || line+1==VIEW_H))
+        if(count==(unsigned)view_w && pixels[i] && (!i || i+1==count || !line || line+1==view_h))
             ++scene_ink_at_edge;
     }
     ++scene_rows;
@@ -133,12 +137,24 @@ static void check_scene(void)
     Trail trail={0};
     scene_rows=scene_walls=scene_ball=scene_ink_at_edge=0;scene_hash=2166136261u;
     draw_scene(&ball,&trail,0,NULL,true);
-    assert(scene_rows==VIEW_H && scene_walls>100 && scene_ball>0);
+    assert(scene_rows==(unsigned)view_h && scene_walls>100 && scene_ball>0);
     assert(scene_ink_at_edge==0);
     scene_rows=scene_pixels=0;
     ball.x+=2*UNIT;
     draw_scene(&ball,&trail,0,NULL,false);
-    assert(scene_rows<=14 && scene_pixels<250);
+    assert(scene_rows<=28 && scene_pixels<800);
+    memcpy(partial,image,sizeof(image));
+    draw_scene(&ball,&trail,0,NULL,true);
+    assert(memcmp(partial,image,sizeof(image))==0);
+    span_first=0;
+    span_end=12;
+    for(int i=0;i<12;++i) { row_color[i]=0x134; row_depth[i]=100; }
+    Marker sphere={(Vertex){6,10,20},5,0xfd5,true};
+    paint_marker(&sphere,10);
+    assert(row_color[6]==0x134);
+    sphere.point.depth=102;
+    paint_marker(&sphere,10);
+    assert(row_color[6]==0xfd5);
 }
 
 int main(void)
@@ -172,6 +188,8 @@ int main(void)
     assert(velocity(UNIT, 0, DEFAULT_FRICTION) == 15 * UNIT / 16);
     assert(velocity(UNIT, 0, 40) < velocity(UNIT, 0, DEFAULT_FRICTION));
     assert(rebound(UNIT, 0) == 0 && rebound(UNIT, 100) == -UNIT);
+    assert(rebound(UNIT / 8, 100) == -UNIT / 8);
+    assert(rebound(-UNIT / 8, 100) == UNIT / 8);
     assert(rebound(UNIT, DEFAULT_BOUNCE) == -UNIT * 3 / 5);
     assert(tune(&physics, 'F'));
     unsigned impact = move(&ball, 0, 0, &physics);
@@ -219,9 +237,13 @@ int main(void)
     clock_text(0, 0, "TIME", UINT32_MAX);
     assert(strcmp(hud, "TIME: 999.99 S") == 0);
     check_race();
-    for(unsigned level=0;level<3;++level) {
-        layout(level, 12345);
-        check_scene();
+    for(unsigned mode=0;mode<2;++mode) {
+        screen_w=mode ? 640 : 800;
+        screen_h=mode ? 480 : 600;
+        for(unsigned level=0;level<3;++level) {
+            layout(level, 12345);
+            check_scene();
+        }
     }
     puts("Maze host tests: 600 maps, physics, audio, replay, ghost and 3D raster PASS");
     return 0;

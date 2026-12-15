@@ -37,6 +37,7 @@ module gpio_device (
     output reg  [15:0] leds,      // 板载 LED 输出
 
     input  wire        beep_busy, // 提示音正在播放
+    output reg [2:0]   beep_sound,
     output reg         beep_start,// 单周期触发脉冲
 
     // ========================================================
@@ -132,9 +133,12 @@ module gpio_device (
         if (reset) begin
             leds <= 16'd0;
             beep_start <= 1'b0;
+            beep_sound <= 3'd0;
         end
         else begin
             beep_start <= accept && req_write && !request_error && beep_hit && req_wdata[0];
+            if (accept && req_write && !request_error && beep_hit && req_wdata[0])
+                beep_sound <= req_wdata[3:1];
             if (accept && req_write && !request_error && led_hit)
                 leds <= req_wdata[15:0];
         end
@@ -150,7 +154,7 @@ module gpio_device (
     assign selected_rdata =
         accel_seq_hit ? accel_sequence :
         accel_xy_hit ? accel_xy :
-        beep_hit ? {31'd0, beep_busy} :
+        beep_hit ? {30'd0, 1'b1, beep_busy} :
         led_hit
         ? {16'd0, leds}
         : {16'd0, switches_sync};

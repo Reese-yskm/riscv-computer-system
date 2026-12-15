@@ -625,11 +625,15 @@ module tb_soc_devices;
         write_expect(GPIO + 4, 0, 4'b0011, 1);
         read_expect(GPIO + 4, 32'h0000_1234);
 
-        read_expect(GPIO + 8, 0);
+        read_expect(GPIO + 8, 2);
         write_expect(GPIO + 8, 1, 4'b1111, 0);
+        write_expect(GPIO + 8, 5, 4'b1111, 0);
+        check(u_gpio_device.beep_sound == 3'd2, "GPIO retains the requested victory effect");
         read_expect(GPIO + 4, 32'h0000_1234); // 音效触发不改变 LED。
         write_expect(GPIO + 8, 1, 4'b0011, 1);
-        access_bus(0, GPIO + 12, 0, 0, 1, value);
+        read_expect(GPIO + 12, 0);
+        read_expect(GPIO + 16, 0);
+        access_bus(0, GPIO + 20, 0, 0, 1, value);
 
         $display("CASE: microsecond timer");
 

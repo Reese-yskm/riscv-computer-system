@@ -1,54 +1,56 @@
 {
-  "built_at": "2026-12-15T18:54:54+08:00",
-  "target": "RV32IM / ILP32 / 50 MHz; desktop-first startup and fresh terminal sessions",
+  "built_at": "2026-12-15T19:21:06+08:00",
+  "target": "RV32IM / ILP32 / 50 MHz; MyOS desktop, native large 3D maze and hardware game SFX",
   "entry": "0x00000000",
-  "software_source_sha256": "43db204c4e6d73e8da038a8fc2a9478e434286150985bda8d81a3e3a2ea921eb",
-  "elf_sha256": "ad72d621bdf6aa1a3d7f5cf63cc1027911afd286f4d57fb786acae7a2c55aeec",
+  "software_source_sha256": "d43e5b889ca30c9825f47c94c7aa085270c4a7f88ffde3b09682bdcaa8baba98",
+  "elf_sha256": "cbe1b9a0f812d8d23f7a9e2407b9a98ec0380b3fd401637e2c4928a43f97fb10",
   "sections": {
     ".text": {
       "address": "0x00000000",
-      "bytes": 56132
+      "bytes": 55012
     },
     ".rodata": {
       "address": "0x00100000",
-      "bytes": 10892
+      "bytes": 10416
     },
     ".data": {
-      "address": "0x00102A8C",
+      "address": "0x001028B0",
       "bytes": 308
     },
     ".bss": {
-      "address": "0x00102BC0",
-      "bytes": 113612
+      "address": "0x001029E8",
+      "bytes": 113796
     }
   },
-  "bss_end": "0x0011E78C",
+  "bss_end": "0x0011E66C",
   "stack_bottom": "0x0011F000",
   "stack_top": "0x00120000",
-  "heap_space_before_stack_bytes": 2164,
+  "heap_space_before_stack_bytes": 2452,
   "images": [
     {
       "path": "system/system.srcs/sources_1/imports/instruction.mem",
       "word_count": 16384,
-      "word_data_sha256": "cd5444be95d545ea6a2448f06ccd0fb7905f2b761fcba0cd095a70301fd9c27c"
+      "word_data_sha256": "d8426011ac4f48211dcf2e60cc87544455d00f5417383cc39c038099e7665dd6"
     },
     {
       "path": "system/system.srcs/sources_1/imports/terminal_data.mem",
       "word_count": 32768,
-      "word_data_sha256": "fd289c6adf78d9ef7507140a38d4ebc81fe9b38f4141c2931c82ef4d822727f0"
+      "word_data_sha256": "ba05f12f389f95e7e076e5d7eb9a1c6bf7470359dcb8142bc397c1a4fd8d70a5"
     }
   ],
-  "bitstream_updated": false,
-  "hardware_synthesized": false,
+  "bitstream_updated": true,
+  "hardware_synthesized": true,
   "hardware_tested_on_board": false,
-  "note": "MEM includes desktop-first startup and Esc from terminal to desktop. The VGA font ROM requires a newly generated bitstream.",
+  "note": "Includes desktop and LiteNES. New game sounds and current character font require MyOS_Maze_AV.bit.",
   "host_tests": {
     "console_checks": 8354,
     "editor_input_checks": 53383,
-    "launcher_selection_transitions": 16,
+    "am_checks": 2540,
+    "maze_maps": 600,
+    "uart_tests": 6,
     "result": "PASS"
   },
-  "project_check": "Firmware build, paired MEM and font ROM checks passed. Board desktop flow and font rendering pending.",
+  "project_check": "RV32IM build, native regression and GPIO/game audio XSim passed. On-board timings pending.",
   "published_bitstream": {
     "path": "bitstreams/system_top.bit",
     "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",
@@ -68,14 +70,13 @@
     "firmware_matches_current_source": false
   },
   "current_bitstream": {
-    "path": "bitstreams/MyOS_3D.bit",
-    "sha256": "ae6ea3234c57d08dce043c17bbf6680839dfbd317452fd5177bdcc419a894d88",
-    "ltx_path": "bitstreams/MyOS_3D.ltx",
+    "path": "bitstreams/MyOS_Maze_AV.bit",
+    "sha256": "e407eb6cfd4914fc2e13960c7dbc1ebf7b6095b8438406912ccebaeac50d53b1",
+    "ltx_path": "bitstreams/MyOS_Maze_AV.ltx",
     "ltx_sha256": "737383421116f4032346b6c089e92f73eb4eeaaf29f2a71d288a9cc6ab8d2e20",
-    "setup_wns_ns": 1.127,
-    "hold_whs_ns": 0.024,
+    "setup_wns_ns": 1.316,
+    "hold_whs_ns": 0.012,
     "routing_errors": 0,
-    "tested_on_board": false,
-    "firmware_matches_current_source": false
+    "tested_on_board": false
   }
 }

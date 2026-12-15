@@ -50,6 +50,8 @@ void serial_keys_reset(void) { }
 extern int Arr_2_Glob[50][50];
 extern int hit,miss,wrong,typing_previous_count;
 extern struct character { char ch; int x,y,v,t; } chars[128];
+static unsigned last_effect;
+void audio_game_effect(unsigned effect) { last_effect=effect; }
 void check_hit(char ch);
 void game_logic_update(int frame);
 void render(void);
@@ -147,6 +149,15 @@ static void test_scene_stream(void)
     CHECK(ddr_pixel(active,12,100)==row[0] && ddr_pixel(active,13,101)==row[0]);
     CHECK(ddr_pixel(active,16,101)==row[2] && ddr_writes-before==6u);
     CHECK(ddr_pixel(previous,12,100)==0);
+    CHECK(am_graphics_prepare());
+    CHECK(am_graphics_show());
+    am_graphics_native_span(13,100,row,3);
+    CHECK(am_graphics_show());
+    for(unsigned slot=0;slot<3;++slot) {
+        CHECK(ddr_pixel(slot,12,100)==0 && ddr_pixel(slot,16,100)==0);
+        CHECK(ddr_pixel(slot,13,100)==row[0] && ddr_pixel(slot,14,100)==row[1]);
+        CHECK(ddr_pixel(slot,15,100)==row[2] && ddr_pixel(slot,15,101)==0);
+    }
     CHECK(am_graphics_end());
 }
 static int root_scan(uint8_t code);
@@ -335,14 +346,14 @@ int main(void)
     }
     screen_w=saved_width;
     chars[0]=(struct character){ .ch='A',.x=16,.y=40,.v=4,.t=0 };
-    check_hit('A'); CHECK(hit==1 && chars[0].v<0);
+    check_hit('A'); CHECK(hit==1 && chars[0].v<0 && last_effect==SFX_TYPE_HIT);
     game_logic_update(1); render();
     memcpy(hud_copy,(void *)AM_GPU_FB_BASE,sizeof(hud_copy));
     game_logic_update(2); render();
     CHECK(!memcmp(hud_copy,(void *)AM_GPU_FB_BASE,sizeof(hud_copy)));
-    check_hit('Z'); CHECK(wrong==1);
+    check_hit('Z'); CHECK(wrong==1 && last_effect==SFX_TYPE_WRONG);
     chars[0]=(struct character){ .ch='B',.x=16,.y=463,.v=5,.t=0 };
-    game_logic_update(3); CHECK(miss==1 && chars[0].v==0);
+    game_logic_update(3); CHECK(miss==1 && chars[0].v==0 && last_effect==SFX_TYPE_MISS);
     CHECK(strstr(output,"Result       : PASS")!=NULL);
     CHECK(strstr(output,"Typing game finished; terminal restored.")!=NULL);
     test_ddr_backend();

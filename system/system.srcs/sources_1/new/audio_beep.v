@@ -17,31 +17,67 @@ module audio_beep #(
     input wire clk,
     input wire reset,
     input wire start,
+    input wire [2:0] sound,
     output wire busy,
     output wire audio_pwm,
     output wire drive_low,
     output wire audio_sd
 );
-    localparam integer HALF_PERIOD = CLOCK_HZ / (2*TONE_HZ);
-    localparam integer LENGTH = (CLOCK_HZ/1000)*DURATION_MS;
+    localparam integer MS = CLOCK_HZ / 1000;
+    localparam integer LEGACY_PERIOD = CLOCK_HZ / (2*TONE_HZ);
     reg [31:0] remaining, divider;
+    reg [2:0] effect;
     reg phase;
     reg [7:0] carrier;
-    // µÍ·ù¶È·½²¨£º120/256 Óë 136/256£¬±ÜÃâÂú·ù¶È 0/3.3 V Òôµ÷¡£
-    wire [7:0] level = busy ? (phase ? 8'd136 : 8'd120) : 8'd128;
+    reg [31:0] duration, period;
+    reg [7:0] gain;
+
+    always @* begin
+        case(sound)
+            1: duration=MS*85;
+            2: duration=MS*440;
+            3: duration=MS*48;
+            4: duration=MS*78;
+            5: duration=MS*105;
+            default: duration=MS*DURATION_MS;
+        endcase
+        period=LEGACY_PERIOD;
+        gain=8;
+        case(effect)
+            1: begin
+                period=remaining>MS*66 ? CLOCK_HZ/1800 : CLOCK_HZ/840;
+                gain=remaining>MS*66 ? 16 : (remaining>MS*22 ? 8 : 3);
+            end
+            2: begin
+                if(remaining>MS*330) period=CLOCK_HZ/1046;
+                else if(remaining>MS*226) period=CLOCK_HZ/1318;
+                else if(remaining>MS*124) period=CLOCK_HZ/1568;
+                else period=CLOCK_HZ/2092;
+                gain=remaining<=MS*24 ? 3 : 10;
+            end
+            3: begin period=CLOCK_HZ/3300;gain=remaining>MS*16?9:3;end
+            4: begin period=CLOCK_HZ/520;gain=remaining>MS*22?9:3;end
+            5: begin period=remaining>MS*57?CLOCK_HZ/840:CLOCK_HZ/550;gain=5;end
+            default: begin end
+        endcase
+    end
+
+    wire [7:0] level = busy ? (phase ? 8'd128 + gain : 8'd128 - gain) : 8'd128;
     assign busy = remaining != 0;
-    assign audio_sd = !reset; // D12£º½â³ýÒôÆµÊä³ö¹Ø±Õ£»¸´Î»Ê±¾²Òô¡£
-    assign drive_low = !reset && carrier>=level;
-    assign audio_pwm = (!reset && carrier>=level) ? 1'b0 : 1'bz;
+    assign audio_sd = !reset;
+    assign drive_low = !reset && carrier >= level;
+    assign audio_pwm = drive_low ? 1'b0 : 1'bz;
+
     always @(posedge clk) begin
         if(reset) carrier<=0; else carrier<=carrier+1'b1;
-        if(reset) begin remaining<=0; divider<=0; phase<=0; end
-        else if(!busy) begin
-            divider<=0; phase<=0;
-            if(start) remaining<=LENGTH;
-        end else begin
+        if(reset) begin
+            remaining<=0;divider<=0;phase<=0;effect<=0;
+        end else if(start && (!busy || sound==2 || sound==7)) begin
+            remaining<=sound==7 ? 0 : duration;
+            divider<=0;phase<=0;effect<=sound;
+        end else if(busy) begin
             remaining<=remaining-1;
-            if(divider==HALF_PERIOD-1) begin divider<=0; phase<=!phase; end
+            if(divider>=period-1) begin divider<=0;phase<=!phase;end
             else divider<=divider+1;
         end
     end

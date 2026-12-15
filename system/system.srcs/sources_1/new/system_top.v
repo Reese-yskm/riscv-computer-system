@@ -1552,10 +1552,11 @@ module system_top #(
     // ========================================================
 
     wire beep_start, beep_busy;
+    wire [2:0] beep_sound;
     wire beep_low;
     assign AUD_PWM=(pcm_running?pcm_low:beep_low)?1'b0:1'bz;
     audio_beep u_audio_beep (
-        .clk(sys_clk),.reset(cpu_reset),.start(beep_start),
+        .clk(sys_clk),.reset(cpu_reset),.start(beep_start),.sound(beep_sound),
         .busy(beep_busy),.audio_pwm(),.drive_low(beep_low),.audio_sd(AUD_SD)
     );
 
@@ -1585,6 +1586,7 @@ module system_top #(
 
         .beep_busy (beep_busy),
         .beep_start(beep_start),
+        .beep_sound(beep_sound),
         .switches (SW),
         .leds     (LED),
 

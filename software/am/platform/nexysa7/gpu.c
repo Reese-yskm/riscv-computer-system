@@ -319,6 +319,29 @@ void am_graphics_patch_row(int x,int y,const uint16_t *pixels,unsigned count)
 {
     scene_row(x,y,pixels,count,true);
 }
+void am_graphics_native_span(int x,int y,const uint16_t *pixels,unsigned count)
+{
+    int width=ddr_backend?800:640,height=ddr_backend?600:480;
+    if(!prepared || gpu_fault || y<0 || y>=height || x<0 || x>=width ||
+       !count || count>(unsigned)(width-x)) return;
+    if(ddr_backend) {
+        unsigned first=(unsigned)x,end=first+count;
+        unsigned offset=(unsigned)y*DDR_VIDEO_STRIDE+first*2u;
+        if(x&1) { background_store(offset,*pixels++,2); offset+=2; --count; }
+        for(;count>=2u;count-=2u,offset+=4u,pixels+=2)
+            background_store(offset,pixels[0]|((uint32_t)pixels[1]<<16),4);
+        if(count) background_store(offset,*pixels,2);
+        if(first<dirty_left[y]) dirty_left[y]=(uint16_t)first;
+        if(end>dirty_right[y]) dirty_right[y]=(uint16_t)end;
+        dirty=true;
+    } else {
+        volatile uint8_t *fb=(volatile uint8_t *)AM_GPU_FB_BASE+(unsigned)y*640u+(unsigned)x;
+        for(unsigned i=0;i<count;++i) {
+            uint32_t c=pixels[i];
+            fb[i]=color_index(((c&0xf00u)<<12)|((c&0xf0u)<<8)|((c&15u)<<4));
+        }
+    }
+}
 void am_gpu_draw(const AM_GPU_FBDRAW_T *draw)
 {
     if(gpu_fault) return;
