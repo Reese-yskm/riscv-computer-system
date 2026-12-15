@@ -131,6 +131,24 @@ static void sync_ddr(void)
     CHECK(am_graphics_ok());CHECK((video_regs[0x14u/4u]&6u)==4u);
     check_ddr_frames();
 }
+static void test_scene_stream(void)
+{
+    CHECK(am_graphics_prepare());
+    CHECK(am_graphics_show());
+    const uint16_t row[]={0x1bf,0x395,0xfd5};
+    unsigned previous=video_regs[0x34u/4u];
+    unsigned long before=ddr_writes;
+    am_graphics_scene_row(12,100,row,3);
+    CHECK(ddr_writes-before==6u);
+    CHECK(ddr_pixel(previous,12,100)==0);
+    CHECK(am_graphics_show());
+    unsigned active=video_regs[0x34u/4u];
+    CHECK(active==(previous+1u)%3u);
+    CHECK(ddr_pixel(active,12,100)==row[0] && ddr_pixel(active,13,101)==row[0]);
+    CHECK(ddr_pixel(active,16,101)==row[2] && ddr_writes-before==6u);
+    CHECK(ddr_pixel(previous,12,100)==0);
+    CHECK(am_graphics_end());
+}
 static int root_scan(uint8_t code);
 extern int screen_w,screen_h;
 static void test_ddr_backend(void)
@@ -328,6 +346,7 @@ int main(void)
     CHECK(strstr(output,"Result       : PASS")!=NULL);
     CHECK(strstr(output,"Typing game finished; terminal restored.")!=NULL);
     test_ddr_backend();
+    test_scene_stream();
     fprintf(stderr,"AM host tests: %u checks, PASS\n",checks);
     return 0;
 }

@@ -1,53 +1,55 @@
 {
-  "built_at": "2026-12-15T16:33:23+08:00",
-  "target": "RV32IM / ILP32 / 50 MHz; MyOS with Mario DDR launcher",
+  "built_at": "2026-12-15T17:04:54+08:00",
+  "target": "RV32IM / ILP32 / 50 MHz; MyOS 3D maze, live bench and DDR AXI fill",
   "entry": "0x00000000",
-  "software_source_sha256": "9021eb32f5e3768f64cdfa77e64b4ce9ea2f7adbaebd504011b1b69f4e07d40d",
-  "elf_sha256": "c4c2f90997445a641bbecc67c9214afd9aa500c6c08493d73c50331f938db7aa",
+  "software_source_sha256": "52b8eb6cee3267193165ca555386b3e715f709004856a104ffb2198b33c22f9e",
+  "elf_sha256": "0b06c5f67ac2356e1bed70991a2785fec14276852fef6fecaa411134a69cd8a4",
   "sections": {
     ".text": {
       "address": "0x00000000",
-      "bytes": 44736
+      "bytes": 48284
     },
     ".rodata": {
       "address": "0x00100000",
-      "bytes": 9960
+      "bytes": 10176
     },
     ".data": {
-      "address": "0x001026E8",
+      "address": "0x001027C0",
       "bytes": 308
     },
     ".bss": {
-      "address": "0x00102820",
-      "bytes": 110708
+      "address": "0x001028F8",
+      "bytes": 113356
     }
   },
-  "bss_end": "0x0011D894",
+  "bss_end": "0x0011E3C4",
   "stack_bottom": "0x0011F000",
   "stack_top": "0x00120000",
-  "heap_space_before_stack_bytes": 5996,
+  "heap_space_before_stack_bytes": 3132,
   "images": [
     {
       "path": "system/system.srcs/sources_1/imports/instruction.mem",
       "word_count": 16384,
-      "word_data_sha256": "3a002ad64abd212a21144e04bfa3e88e0f35f1770587a2336c2131f9d4548a8f"
+      "word_data_sha256": "2993060bdd0de975507890701f9218c704a7231ae9342f7aaf7e4bd2ad737104"
     },
     {
       "path": "system/system.srcs/sources_1/imports/terminal_data.mem",
       "word_count": 32768,
-      "word_data_sha256": "cd2b0ad34b586fe7589c3267823e5989076751b7033a1fe3966fd722628f2ea3"
+      "word_data_sha256": "7e59afa0bf45ca40f3cc5d021d79d47a068bd1f5d084772a88fc14ec302065cd"
     }
   ],
-  "bitstream_updated": false,
-  "hardware_synthesized": false,
+  "bitstream_updated": true,
+  "hardware_synthesized": true,
   "hardware_tested_on_board": false,
-  "note": "Current MEM includes Mario launcher. Existing bitstreams predate this firmware.",
+  "note": "This firmware includes the Mario launcher. The older showcase bitstream cannot expose live bench or AXI clear.",
   "host_tests": {
     "console_checks": 8353,
-    "mario_core_frames": 600,
+    "am_checks": 2512,
+    "maze_maps": 600,
+    "uart_tests": 6,
     "result": "PASS"
   },
-  "project_check": "Mario core native smoke with ASan and UBSan passed. FPGA runtime and frame rate pending.",
+  "project_check": "RV32IM build, native regression, seven RTL regressions and boot/fill XSim passed. On-board timings pending.",
   "published_bitstream": {
     "path": "bitstreams/system_top.bit",
     "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",
@@ -65,5 +67,15 @@
     "fps_target": 15,
     "tested_on_board": false,
     "firmware_matches_current_source": false
+  },
+  "current_bitstream": {
+    "path": "bitstreams/MyOS_3D.bit",
+    "sha256": "ae6ea3234c57d08dce043c17bbf6680839dfbd317452fd5177bdcc419a894d88",
+    "ltx_path": "bitstreams/MyOS_3D.ltx",
+    "ltx_sha256": "737383421116f4032346b6c089e92f73eb4eeaaf29f2a71d288a9cc6ab8d2e20",
+    "setup_wns_ns": 1.127,
+    "hold_whs_ns": 0.024,
+    "routing_errors": 0,
+    "tested_on_board": false
   }
 }

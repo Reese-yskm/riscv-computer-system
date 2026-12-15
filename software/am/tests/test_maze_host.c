@@ -6,8 +6,30 @@
 #include "../../maze.c"
 
 static unsigned sounds;
-static char hud[32];
+static unsigned drawn_pixels;
+static char hud[64];
+static unsigned scene_rows, scene_walls, scene_ball, scene_ink_at_edge;
+static uint32_t scene_hash;
+void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
+{
+    assert(count == VIEW_W && x >= 0 && x + 2 * (int)count <= screen_w);
+    assert(y >= 72 && y + 1 < screen_h - 24);
+    assert(y == (screen_h + 68 - 2 * VIEW_H) / 2 + 2 * (int)scene_rows);
+    for(unsigned i=0;i<count;++i) {
+        assert(pixels[i]<=0xfffu);
+        scene_hash=(scene_hash^pixels[i])*16777619u;
+        if(pixels[i]==0x1bf) ++scene_walls;
+        if(pixels[i]==0xfd5 || pixels[i]==0xffc) ++scene_ball;
+        if(pixels[i] && (!i || i+1==count || !scene_rows || scene_rows+1==VIEW_H))
+            ++scene_ink_at_edge;
+    }
+    ++scene_rows;
+}
 void audio_maze_impact(void) { ++sounds; }
+void am_gpu_draw(const AM_GPU_FBDRAW_T *draw)
+{
+    drawn_pixels += (unsigned)(draw->w * draw->h);
+}
 void am_graphics_text(int x, int y, const char *value, uint32_t fg, uint32_t bg)
 {
     (void)x; (void)y; (void)fg; (void)bg;
@@ -73,8 +95,8 @@ static void check_race(void)
     record_point(race.attempt, TRACE_US - 1, next);
     assert(race.attempt->count == 1);
     record_point(race.attempt, TRACE_US, next);
-    assert(!save_best(&race, CRASHED, TRACE_US, next) && !race.best);
-    assert(save_best(&race, CLEARED, TRACE_US + TRACE_US / 2, finish));
+    assert(!save_best(&race, CRASHED, TRACE_US, next, false) && !race.best);
+    assert(save_best(&race, CLEARED, TRACE_US + TRACE_US / 2, finish, false));
     assert(race.best == &traces[0] && race.attempt == &traces[1]);
     assert(replay_point(race.best, 0).x == sx);
     assert(replay_point(race.best, TRACE_US / 2).x == sx + 3);
@@ -87,12 +109,13 @@ static void check_race(void)
     assert(race.attempt->count == 1);
     record_point(race.attempt, TRACE_LIMIT, next);
     assert(race.attempt->count == TRACE_POINTS);
-    assert(!save_best(&race, CLEARED, 2 * TRACE_US, finish));
-    assert(!save_best(&race, CLEARED, race.best->time, finish));
+    assert(!save_best(&race, CLEARED, 2 * TRACE_US, finish, false));
+    assert(!save_best(&race, CLEARED, race.best->time, finish, false));
+    assert(!save_best(&race, CLEARED, TRACE_US / 2, finish, true));
     assert(race.best == &traces[0] && race.best->count == 2);
     race.attempt->count = 0;
     record_point(race.attempt, 0, start);
-    assert(save_best(&race, CLEARED, TRACE_US / 2, next));
+    assert(save_best(&race, CLEARED, TRACE_US / 2, next, false));
     assert(race.best == &traces[1] && race.attempt == &traces[0]);
     assert(replay_point(race.best, TRACE_US / 4).x == sx + 3);
 
@@ -103,10 +126,23 @@ static void check_race(void)
     assert(round_action('\x1b', RUNNING) == LEAVE);
 }
 
+static uint32_t check_scene(int roll,int pitch)
+{
+    Ball ball={(left+cell_size/2)*UNIT,(top+rows*cell_size-cell_size/2)*UNIT,0,0};
+    Trail trail={0};
+    scene_rows=scene_walls=scene_ball=scene_ink_at_edge=0;scene_hash=2166136261u;
+    draw_scene(&ball,&trail,0,NULL,roll,pitch);
+    assert(scene_rows==VIEW_H && scene_walls>100 && scene_ball>0);
+    assert(scene_ink_at_edge==0);
+    return scene_hash;
+}
+
 int main(void)
 {
     screen_w = 800;
     screen_h = 600;
+    page();
+    assert(drawn_pixels == 36u * 8u * 112u);
     check_generated_layouts();
     screen_w = 640;
     screen_h = 480;
@@ -116,16 +152,34 @@ int main(void)
                  (top + rows * cell_size - cell_size / 2) * UNIT, -UNIT, UNIT};
     int old_y = ball.y;
     assert(!blocked(ball.x, ball.y));
-    unsigned impact = move(&ball, 0, 0);
+    Physics physics = {DEFAULT_BOUNCE, DEFAULT_FRICTION, false};
+    tuning_info(&physics);
+    assert(strcmp(hud, "Q E: BOUNCE 060 PCT   A D: FRICTION 10   F: RESET") == 0);
+    assert(!tune(&physics, 'F') && !physics.practice);
+    assert(tune(&physics, 'E') && physics.bounce == 70 && physics.practice);
+    assert(tune(&physics, 'a') && physics.friction == 8);
+    assert(tune(&physics, 'D') && physics.friction == 10);
+    assert(tune(&physics, 'f') && physics.bounce == DEFAULT_BOUNCE && physics.practice);
+    for (int i = 0; i < 20; ++i) (void)tune(&physics, 'q');
+    assert(physics.bounce == 0 && !tune(&physics, 'q'));
+    for (int i = 0; i < 30; ++i) (void)tune(&physics, 'd');
+    assert(physics.friction == 40 && !tune(&physics, 'd'));
+    assert(velocity(UNIT, 0, 0) == UNIT);
+    assert(velocity(UNIT, 0, DEFAULT_FRICTION) == 15 * UNIT / 16);
+    assert(velocity(UNIT, 0, 40) < velocity(UNIT, 0, DEFAULT_FRICTION));
+    assert(rebound(UNIT, 0) == 0 && rebound(UNIT, 100) == -UNIT);
+    assert(rebound(UNIT, DEFAULT_BOUNCE) == -UNIT * 3 / 5);
+    assert(tune(&physics, 'F'));
+    unsigned impact = move(&ball, 0, 0, &physics);
     assert(impact > 0 && ball.vx > 0 && ball.vy > 0 && ball.y > old_y);
     assert(!blocked(ball.x, ball.y));
     for (int step = 0; step < 40; ++step) {
-        (void)move(&ball, -2000, 2000);
+        (void)move(&ball, -2000, 2000, &physics);
         assert(!blocked(ball.x, ball.y));
     }
     assert(round_result(&ball, impact, true) == CRASHED);
     assert(round_result(&ball, impact, false) == RUNNING);
-    assert(rebound(UNIT / 8) == 0 && rebound(UNIT) < 0);
+    assert(rebound(UNIT / 8, DEFAULT_BOUNCE) == 0 && rebound(UNIT, DEFAULT_BOUNCE) < 0);
 
     ball.x = (left + cols * cell_size) * UNIT;
     ball.y = (top + exit_row * cell_size + cell_size / 2) * UNIT;
@@ -161,6 +215,13 @@ int main(void)
     clock_text(0, 0, "TIME", UINT32_MAX);
     assert(strcmp(hud, "TIME: 999.99 S") == 0);
     check_race();
-    puts("Maze host tests: 600 maps, physics, audio, seed replay, ranking and ghost PASS");
+    for(unsigned level=0;level<3;++level) {
+        layout(level, 12345);
+        uint32_t neutral=check_scene(0,0);
+        assert(neutral!=check_scene(-44,44));
+        assert(neutral!=check_scene(44,-44));
+        assert(neutral==check_scene(0,0));
+    }
+    puts("Maze host tests: 600 maps, physics, audio, replay, ghost and 3D raster PASS");
     return 0;
 }

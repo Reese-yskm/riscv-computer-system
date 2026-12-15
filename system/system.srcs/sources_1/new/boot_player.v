@@ -6,6 +6,7 @@
 module boot_player(
     input wire clk,reset,start,
     input wire [31:0] command,
+    input wire allow_fill,
     output wire busy, output reg fault,
     output reg [31:0] araddr, output wire arvalid, input wire arready,
     input wire [63:0] rdata,input wire rvalid,rlast,input wire [1:0] rresp,
@@ -18,7 +19,12 @@ module boot_player(
     reg [2:0] state;
     reg [63:0] packet[0:63];
     reg [5:0] pos,left;
-    reg slot,bad;
+    reg slot,bad,fill;
+    reg [11:0] fill_color;
+    reg [9:0] fill_row;
+    reg [1:0] fill_burst;
+    reg [31:0] fill_base;
+    wire [15:0] fill_pixel={4'b0,fill_color};
     wire [31:0] header=packet[pos][31:0];
     wire [5:0] count=header[29:24];
     wire [6:0] tail={1'b0,pos}+{1'b0,count};
@@ -27,7 +33,7 @@ module boot_player(
     assign rready=state==READ;
     assign awvalid=state==AW;
     assign wvalid=state==WRITE;
-    assign wdata=packet[pos];
+    assign wdata=fill?{4{fill_pixel}}:packet[pos];
     assign wlast=left==1;
     assign bready=state==RESP;
 
@@ -35,11 +41,25 @@ module boot_player(
         if(reset) begin
             state<=IDLE;fault<=0;pos<=0;bad<=0;left<=0;slot<=0;
             awaddr<=0;awlen<=0;araddr<=0;
+            fill<=0;fill_color<=0;fill_row<=0;fill_burst<=0;fill_base<=0;
         end else case(state)
             IDLE: if(start) begin
                 fault<=0; slot<=command[0];pos<=0;bad<=0;
                 araddr<={command[31:9],9'b0};
-                if(command[31:24]<8'h80 || command[31:24]>=8'h87 || |command[8:1])
+                fill<=command[31:24]==8'h4a;
+                if(command[31:24]==8'h4a) begin
+                    if(!allow_fill || |command[23:14] || command[1:0]==3) fault<=1;
+                    else begin
+                        case(command[1:0])
+                            0: begin fill_base<=32'h87000000;awaddr<=32'h87000000;end
+                            1: begin fill_base<=32'h87140000;awaddr<=32'h87140000;end
+                            2: begin fill_base<=32'h87280000;awaddr<=32'h87280000;end
+                            default: begin fill_base<=0;awaddr<=0;end
+                        endcase
+                        fill_color<=command[13:2];fill_row<=0;fill_burst<=0;
+                        awlen<=49;left<=50;state<=AW;
+                    end
+                end else if(command[31:24]<8'h80 || command[31:24]>=8'h87 || |command[8:1])
                     fault<=1;
                 else state<=AR;
             end
@@ -70,7 +90,17 @@ module boot_player(
             end
             RESP: if(bvalid) begin
                 if(|bresp) begin fault<=1;state<=IDLE;end
-                else state<=pos==0?NEXT:HEAD;
+                else if(fill) begin
+                    // Four 400-byte bursts per 2048-byte row, no 4 KiB crossings.
+                    if(fill_burst!=3) begin
+                        fill_burst<=fill_burst+1'b1;
+                        awaddr<=awaddr+400;left<=50;state<=AW;
+                    end else if(fill_row!=599) begin
+                        fill_burst<=0;fill_row<=fill_row+1'b1;
+                        awaddr<=fill_base+(({22'b0,fill_row}+32'd1)<<11);
+                        left<=50;state<=AW;
+                    end else state<=IDLE;
+                end else state<=pos==0?NEXT:HEAD;
             end
             NEXT: begin
                 if(araddr>=32'h86fffe00) begin fault<=1;state<=IDLE;end

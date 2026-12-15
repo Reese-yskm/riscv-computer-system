@@ -17,7 +17,7 @@
 static bool ddr_backend,probed,prepared,visible,gpu_fault;
 static unsigned int front_slot;
 static uint16_t dirty_left[DDR_VIDEO_HEIGHT],dirty_right[DDR_VIDEO_HEIGHT];
-static bool dirty;
+static bool dirty, scene_pending;
 static uint16_t colors[16];
 static unsigned int color_count;
 static uint32_t previous_rgb;
@@ -161,7 +161,18 @@ static uint8_t color_index(uint32_t rgb)
 static void clear_damage(void)
 {
     for(unsigned y=0;y<DDR_VIDEO_HEIGHT;++y) { dirty_left[y]=800;dirty_right[y]=0; }
-    dirty=false;
+    dirty=false;scene_pending=false;
+}
+static bool fast_clear(unsigned slot,uint16_t pixel)
+{
+    if(video_read(0x44u)&1u) return false;
+    video_write(0x44u,0x4a000000u|((uint32_t)pixel<<2)|slot);
+    uint32_t start=*(volatile uint32_t *)TIMER_LOW_ADDR;
+    while(video_read(0x44u)&1u) {
+        if((uint32_t)(*(volatile uint32_t *)TIMER_LOW_ADDR-start)>=GPU_WAIT_US)
+            return false;
+    }
+    return (video_read(0x44u)&2u)==0u;
 }
 bool am_graphics_end(void)
 {
@@ -186,8 +197,15 @@ bool am_graphics_prepare_color(uint32_t rgb)
          * 预备阶段尚未显示，安全地初始化全部槽位。 */
         uint32_t pixel=rgb444(rgb);
         uint32_t pair=pixel|(pixel<<16);
+        bool accelerated=(video_read(0x44u)&64u)!=0u;
         for(unsigned slot=0;slot<3u;++slot) {
             video_write(slot==0u?0x10u:slot==1u?0x20u:0x24u,slot_base(slot));
+            if(accelerated) {
+                if(!(video_read(0x14u)&1u) || !fast_clear(slot,(uint16_t)pixel)) {
+                    gpu_fault=true;return false;
+                }
+                continue;
+            }
             for(unsigned y=0;y<DDR_VIDEO_HEIGHT;++y) {
                 if(!(video_read(0x14u)&1u)) { gpu_fault=true;return false; }
                 for(unsigned offset=0;offset<DDR_VIDEO_WIDTH*2u;offset+=4u)
@@ -223,7 +241,7 @@ static bool present(void)
         return true;
     }
     if(!(video_read(0x14u)&1u) || !wait_idle()) { gpu_fault=true;return false; }
-    if(visible && !dirty) return true;
+    if(visible && !dirty && !scene_pending) return true;
     unsigned old_front=front_slot,next=(front_slot+1u)%3u;
     uint32_t sequence=video_read(0x38u);
     order_writes();video_write(0x28u,next);
@@ -256,6 +274,30 @@ static void background_store(unsigned offset,uint32_t value,unsigned bytes)
 {
     for(unsigned slot=0;slot<3u;++slot)
         if(slot!=front_slot) store_ddr(slot,offset,value,bytes);
+}
+void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
+{
+    if(!prepared || gpu_fault || x<0 || (x&1) || y<0 ||
+       y+1>=(ddr_backend?600:480) || x>(ddr_backend?800:640) ||
+       count>(unsigned)((ddr_backend?800:640)-x)/2u) return;
+    if(ddr_backend) {
+        unsigned slot=(front_slot+1u)%3u;
+        unsigned offset=(unsigned)y*DDR_VIDEO_STRIDE+(unsigned)x*2u;
+        for(unsigned i=0;i<count;++i,offset+=4u) {
+            uint32_t pair=pixels[i]|((uint32_t)pixels[i]<<16);
+            store_ddr(slot,offset,pair,4);
+            store_ddr(slot,offset+DDR_VIDEO_STRIDE,pair,4);
+        }
+        scene_pending=true;
+    } else {
+        volatile uint8_t *fb=(volatile uint8_t *)AM_GPU_FB_BASE+(unsigned)y*640u+(unsigned)x;
+        for(unsigned i=0;i<count;++i) {
+            uint32_t c=pixels[i];
+            uint8_t idx=color_index(((c&0xf00u)<<12)|((c&0xf0u)<<8)|((c&15u)<<4));
+            fb[2u*i]=idx;fb[2u*i+1u]=idx;
+            fb[640u+2u*i]=idx;fb[641u+2u*i]=idx;
+        }
+    }
 }
 void am_gpu_draw(const AM_GPU_FBDRAW_T *draw)
 {

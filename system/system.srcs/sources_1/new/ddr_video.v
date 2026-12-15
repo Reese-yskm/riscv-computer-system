@@ -58,6 +58,8 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
     input wire m_rvalid,
     output wire m_rready,
     input wire [31:0] boot_status,boot_played,
+    input wire [31:0] perf_cycles,perf_retired,perf_mem_wait,perf_mul_wait,perf_redirects,perf_pc,
+    output wire allow_fill,
     output wire display_active,
     output wire [3:0] vga_r,vga_g,vga_b,
     output wire hsync,vsync
@@ -162,6 +164,12 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
                     12'h03c:begin rsp_rdata<=32'h0012c000;if(req_write)rsp_error<=1;end
                     12'h044,12'h048,12'h04c: rsp_rdata<=boot_status;
                     12'h050:begin rsp_rdata<=boot_played;if(req_write)rsp_error<=1;end
+                    12'h054:begin rsp_rdata<=perf_cycles;if(req_write)rsp_error<=1;end
+                    12'h058:begin rsp_rdata<=perf_retired;if(req_write)rsp_error<=1;end
+                    12'h05c:begin rsp_rdata<=perf_mem_wait;if(req_write)rsp_error<=1;end
+                    12'h060:begin rsp_rdata<=perf_mul_wait;if(req_write)rsp_error<=1;end
+                    12'h064:begin rsp_rdata<=perf_redirects;if(req_write)rsp_error<=1;end
+                    12'h068:begin rsp_rdata<=perf_pc;if(req_write)rsp_error<=1;end
                     12'h040:begin rsp_rdata<=3;if(req_write)rsp_error<=1;end
                     default:rsp_error<=1;
                 endcase
@@ -172,6 +180,7 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
     reg [10:0] h_count;
     reg [9:0] v_count;
     wire frame_start=h_count==0 && v_count==0;
+    assign allow_fill=!shadow_enable && !active_sync[1] && !pending;
     assign display_active=enable_pixel && ready_sync[1];
     always @(posedge pixel_clk) begin
         if(pixel_reset) begin

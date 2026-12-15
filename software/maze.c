@@ -15,6 +15,8 @@ typedef enum { LEAVE, RETRY, NEW_MAP, KEEP_PLAYING } RoundAction;
 
 typedef struct { int x0, y0, x1, y1; } Box;
 typedef struct { int x, y, vx, vy; } Ball;
+typedef struct { int bounce, friction; bool practice; } Physics;
+enum { DEFAULT_BOUNCE = 60, DEFAULT_FRICTION = 10, FRICTION_SCALE = 160 };
 typedef struct { int x, y; uint32_t time; } TrailPoint;
 typedef struct { TrailPoint points[TRAIL_POINTS]; unsigned count; } Trail;
 typedef struct { int16_t x, y; } Point;
@@ -39,8 +41,9 @@ static uint8_t edges[MAX_CELLS];
 static Box walls[MAX_WALLS], start_mark;
 static unsigned wall_count;
 static int cols, rows, left, top, cell_size, screen_w, screen_h, exit_row;
-static uint32_t pixels[800];
+static uint32_t pixels[128];
 static Trace traces[2];
+static uint32_t menu_us, load_us, peak_draw_us;
 
 static volatile const uint32_t *const accel = (volatile const uint32_t *)0x0040000cu;
 static volatile const uint32_t *const timer = (volatile const uint32_t *)TIMER_LOW_ADDR;
@@ -128,42 +131,17 @@ static void layout(unsigned level, uint32_t map_seed)
     start_mark = (Box){left + 5, sy + 5, left + cell_size - 5, sy + cell_size - 5};
 }
 
-static Box intersection(Box a, Box b)
-{
-    return (Box){high(a.x0,b.x0), high(a.y0,b.y0), low(a.x1,b.x1), low(a.y1,b.y1)};
-}
-
 static void rect(Box b, uint32_t color)
 {
     int width = b.x1 - b.x0;
     if (width <= 0 || b.y1 <= b.y0) return;
-    for (int x = 0; x < width; ++x) pixels[x] = color;
+    for (int x = 0; x < low(width, 128); ++x) pixels[x] = color;
     for (int y = b.y0; y < b.y1; ++y) {
-        AM_GPU_FBDRAW_T line = {.x=b.x0, .y=y, .w=width, .h=1, .pixels=pixels};
-        am_gpu_draw(&line);
+        for (int x = b.x0; x < b.x1; x += 128) {
+            AM_GPU_FBDRAW_T line = {.x=x, .y=y, .w=low(b.x1-x,128), .h=1, .pixels=pixels};
+            am_gpu_draw(&line);
+        }
     }
-}
-
-static void background(Box region)
-{
-    rect(region, BACK);
-    rect(intersection(region, start_mark), START);
-    for (unsigned i = 0; i < wall_count; ++i)
-        rect(intersection(region, walls[i]), WALL);
-}
-
-static void draw_disc(int x, int y, int radius, uint32_t color)
-{
-    for (int dy = -radius; dy <= radius; ++dy) {
-        int dx = radius;
-        while (dx * dx + dy * dy > radius * radius) --dx;
-        rect((Box){x-dx, y+dy, x+dx+1, y+dy+1}, color);
-    }
-}
-
-static Box ball_bounds(int x, int y)
-{
-    return (Box){x-RADIUS, y-RADIUS, x+RADIUS+1, y+RADIUS+1};
 }
 
 static void trail_add(Trail *trail, int x, int y, uint32_t now)
@@ -184,19 +162,7 @@ static void trail_expire(Trail *trail, uint32_t now)
     trail->count = kept;
 }
 
-static Box draw_trail(const Trail *trail, Box bounds, uint32_t now)
-{
-    static const uint32_t colors[] = {0xb89643, 0x927135, 0x674b24, 0x413119};
-    for (unsigned i = 0; i < trail->count; ++i) {
-        TrailPoint point = trail->points[i];
-        unsigned age = (now - point.time) / (TRAIL_US / 4);
-        draw_disc(point.x, point.y, 4 - (int)age, colors[age]);
-        Box b = ball_bounds(point.x, point.y);
-        bounds = (Box){low(bounds.x0,b.x0), low(bounds.y0,b.y0),
-                      high(bounds.x1,b.x1), high(bounds.y1,b.y1)};
-    }
-    return bounds;
-}
+#include "maze_view.h"
 
 static bool blocked(int x, int y)
 {
@@ -211,24 +177,42 @@ static bool blocked(int x, int y)
     return false;
 }
 
-static int velocity(int v, int tilt)
+static bool tune(Physics *physics, char key)
+{
+    int bounce = physics->bounce, friction = physics->friction;
+    switch (key) {
+        case 'q': case 'Q': bounce -= 10; break;
+        case 'e': case 'E': bounce += 10; break;
+        case 'a': case 'A': friction -= 2; break;
+        case 'd': case 'D': friction += 2; break;
+        case 'f': case 'F': bounce = DEFAULT_BOUNCE; friction = DEFAULT_FRICTION; break;
+        default: return false;
+    }
+    bounce = clamp(bounce, 0, 100);
+    friction = clamp(friction, 0, 40);
+    if (bounce == physics->bounce && friction == physics->friction) return false;
+    *physics = (Physics){bounce, friction, true};
+    return true;
+}
+
+static int velocity(int v, int tilt, int friction)
 {
     const int dead_zone = 45;
     if (tilt > dead_zone) tilt -= dead_zone;
     else if (tilt < -dead_zone) tilt += dead_zone;
     else tilt = 0;
-    return clamp(v * 15 / 16 + tilt / 10, -3 * UNIT, 3 * UNIT);
+    return clamp(v * (FRICTION_SCALE - friction) / FRICTION_SCALE + tilt / 10, -3 * UNIT, 3 * UNIT);
 }
 
-static int rebound(int speed)
+static int rebound(int speed, int bounce)
 {
-    return speed > -UNIT/4 && speed < UNIT/4 ? 0 : -speed * 3 / 5;
+    return speed > -UNIT/4 && speed < UNIT/4 ? 0 : -speed * bounce / 100;
 }
 
-static unsigned move(Ball *b, int tx, int ty)
+static unsigned move(Ball *b, int tx, int ty, const Physics *physics)
 {
-    b->vx = velocity(b->vx, tx);
-    b->vy = velocity(b->vy, ty);
+    b->vx = velocity(b->vx, tx, physics->friction);
+    b->vy = velocity(b->vy, ty, physics->friction);
     unsigned impact = 0;
     /* Substeps prevent tunnelling and allow sliding on the unblocked axis. */
     int dx = b->vx, dy = b->vy;
@@ -236,13 +220,13 @@ static unsigned move(Ball *b, int tx, int ty)
         int x = dx / steps, y = dy / steps;
         if (x && blocked(b->x + x, b->y)) {
             impact = (unsigned)high(b->vx, -b->vx);
-            b->vx = rebound(b->vx);
+            b->vx = rebound(b->vx, physics->bounce);
             dx = 0;
         } else { b->x += x; dx -= x; }
         if (y && blocked(b->x, b->y + y)) {
             unsigned vertical = (unsigned)high(b->vy, -b->vy);
             if (vertical > impact) impact = vertical;
-            b->vy = rebound(b->vy);
+            b->vy = rebound(b->vy, physics->bounce);
             dy = 0;
         } else { b->y += y; dy -= y; }
     }
@@ -281,9 +265,9 @@ static void record_point(Trace *trace, uint32_t elapsed, Point point)
     while (trace->count <= index) trace->points[trace->count++] = point;
 }
 
-static bool save_best(Race *race, RoundResult result, uint32_t elapsed, Point finish)
+static bool save_best(Race *race, RoundResult result, uint32_t elapsed, Point finish, bool practice)
 {
-    if (result != CLEARED || (race->best && elapsed >= race->best->time)) return false;
+    if (practice || result != CLEARED || (race->best && elapsed >= race->best->time)) return false;
     Trace *previous = race->best;
     race->attempt->time = elapsed;
     race->attempt->finish = finish;
@@ -344,7 +328,7 @@ static void text(int y, const char *message)
 
 static void page(void)
 {
-    rect((Box){0, 0, screen_w, screen_h}, BACK);
+    rect((Box){24, 56, 24 + 36 * 8, 168}, BACK);
     text(16, "TILT MAZE");
 }
 
@@ -378,7 +362,7 @@ static bool calibrate(int *zero_x, int *zero_y, uint32_t *sequence)
     }
 }
 
-static int choose_level(void)
+static int choose_level(uint32_t started)
 {
     page();
     text(56, "SELECT DIFFICULTY");
@@ -386,6 +370,7 @@ static int choose_level(void)
     text(120, "ESC: BACK TO MYOS");
     if (!am_graphics_is_ddr()) text(152, "BRAM MODE");
     if (!am_graphics_show()) return -1;
+    menu_us = *timer - started;
     for (;;) {
         char key = input();
         if (key >= '1' && key <= '3') return key - '1';
@@ -432,40 +417,58 @@ static void race_info(const Race *race)
     else am_graphics_text(168, 56, "BEST: NO TIME", LIGHT, BACK);
 }
 
-static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence)
+static void tuning_info(const Physics *physics)
 {
+    char label[] = "Q E: BOUNCE 000 PCT   A D: FRICTION 00   F: RESET";
+    label[12] = (char)('0' + physics->bounce / 100);
+    label[13] = (char)('0' + physics->bounce / 10 % 10);
+    label[14] = (char)('0' + physics->bounce % 10);
+    label[36] = (char)('0' + physics->friction / 10);
+    label[37] = (char)('0' + physics->friction % 10);
+    text(screen_h - 24, label);
+    if (physics->practice) am_graphics_text(320, 16, "PRACTICE", BALL, BACK);
+}
+
+static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, uint32_t selected_at)
+{
+    Physics physics = {DEFAULT_BOUNCE, DEFAULT_FRICTION, false};
     layout(race->level, race->seed);
     page();
+    rect((Box){320, 16, 384, 32}, BACK);
+    rect((Box){24, screen_h - 24, screen_w, screen_h - 8}, BACK);
     am_graphics_text(128, 16, levels[race->level].name, LIGHT, BACK);
     am_graphics_text(200, 16, race->challenge ? "NO HIT" : "NORMAL RULES", LIGHT, BACK);
     text(40, "R: SAME MAP    N: NEW MAP    ESC: EXIT");
     race_info(race);
     const Trace *ghost = race->best && race->best->time <= TRACE_LIMIT ? race->best : NULL;
     if (ghost) am_graphics_text(320, 56, "CYAN: BEST GHOST", GHOST, BACK);
-    background((Box){left-HALF_WALL, top-HALF_WALL,
-                     left+cols*cell_size+HALF_WALL, top+rows*cell_size+HALF_WALL});
 
     int px = left + cell_size / 2, py = top + rows * cell_size - cell_size / 2;
     Ball ball = {px * UNIT, py * UNIT, 0, 0};
     Point old_ghost = ball_point(&ball);
     Trail trail;
     trail.count = 0;
-    Box previous = ball_bounds(px, py);
     race->attempt->count = 0;
     record_point(race->attempt, 0, ball_point(&ball));
-    draw_disc(px, py, RADIUS, BALL);
+    draw_scene(&ball, &trail, 0, ghost ? &old_ghost : NULL, 0, 0);
     clock_text(screen_w - 128, 16, "TIME", 0);
+    tuning_info(&physics);
     if (!am_graphics_show()) return LEAVE;
 
     const uint32_t begin = *timer;
+    load_us = begin - selected_at;
+    clock_text(screen_w - 128, 40, "LOAD", load_us);
     uint32_t tick = begin, frame = begin, last_sample = begin;
     uint32_t last_sound = begin - IMPACT_US;
-    int tx = 0, ty = 0;
+    int tx = 0, ty = 0, roll = 0, pitch = 0;
+    bool tuning_changed = false;
     RoundResult result = RUNNING;
     while (am_graphics_ok()) {
-        RoundAction action = round_action(input(), result);
+        char key = input();
+        RoundAction action = round_action(key, result);
         if (action != KEEP_PLAYING) return action;
         if (result != RUNNING) continue;
+        if (tune(&physics, key)) tuning_changed = true;
 
         int x, y;
         uint32_t now = *timer;
@@ -475,9 +478,9 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence)
             last_sample = now;
         }
         if (now - last_sample > 200000u) tx = ty = 0;
-        if (now - tick > 4u * STEP_US) tick = now - 4u * STEP_US;
+        if (now - tick > 12u * STEP_US) tick = now - 12u * STEP_US;
         while (now - tick >= STEP_US) {
-            unsigned impact = move(&ball, tx, ty);
+            unsigned impact = move(&ball, tx, ty, &physics);
             tick += STEP_US;
             record_point(race->attempt, tick - begin, ball_point(&ball));
             impact_sound(impact, race->challenge, now, &last_sound);
@@ -491,26 +494,34 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence)
             y = ball.y / UNIT;
             bool moved = x != px || y != py;
             Point ghost_pos = ghost ? replay_point(ghost, elapsed) : old_ghost;
-            bool ghost_moved = ghost_pos.x != old_ghost.x || ghost_pos.y != old_ghost.y;
-            if (moved || trail.count || ghost_moved) {
-                background(previous);
-                if (ghost) background(ball_bounds(old_ghost.x, old_ghost.y));
-                if (moved) trail_add(&trail, px, py, frame);
-                trail_expire(&trail, now);
-                previous = draw_trail(&trail, ball_bounds(x, y), now);
-                if (ghost) draw_disc(ghost_pos.x, ghost_pos.y, GHOST_RADIUS, GHOST);
-                draw_disc(x, y, RADIUS, BALL);
-                px = x; py = y;
-                old_ghost = ghost_pos;
-            }
+            if (moved) trail_add(&trail, px, py, frame);
+            trail_expire(&trail, now);
+            int roll_goal = -tx / 45, pitch_goal = -ty / 45;
+            roll += (roll_goal - roll) / 3 + ((roll_goal > roll) - (roll_goal < roll));
+            pitch += (pitch_goal - pitch) / 3 + ((pitch_goal > pitch) - (pitch_goal < pitch));
+            uint32_t draw_started = *timer;
+            draw_scene(&ball, &trail, now, ghost ? &ghost_pos : NULL, roll, pitch);
+            uint32_t draw_us = *timer - draw_started;
+            if (draw_us > peak_draw_us) peak_draw_us = draw_us;
+            px = x; py = y;
             clock_text(screen_w - 128, 16, "TIME", elapsed);
-            if (save_best(race, result, elapsed, ball_point(&ball))) {
+            if (tuning_changed) {
+                tuning_info(&physics);
+                tuning_changed = false;
+            }
+            if (result != RUNNING)
+                rect((Box){24, screen_h - 24, screen_w, screen_h - 8}, BACK);
+            if (save_best(race, result, elapsed, ball_point(&ball), physics.practice)) {
                 race_info(race);
                 text(screen_h - 24, "NEW BEST   ENTER: RACE AGAIN   N: NEW MAP");
-            } else if (result == CLEARED)
-                text(screen_h - 24, "MAZE CLEARED   ENTER: RACE AGAIN   N: NEW MAP");
-            else if (result == CRASHED)
-                text(screen_h - 24, "WALL HIT   ENTER: RETRY   N: NEW MAP");
+            } else if (result != RUNNING) {
+                if (result == CLEARED && physics.practice)
+                    text(screen_h - 24, "PRACTICE CLEARED   ENTER: RACE AGAIN   N: NEW MAP");
+                else if (result == CLEARED)
+                    text(screen_h - 24, "MAZE CLEARED   ENTER: RACE AGAIN   N: NEW MAP");
+                else
+                    text(screen_h - 24, "WALL HIT   ENTER: RETRY   N: NEW MAP");
+            }
             if (!am_graphics_show()) return LEAVE;
             frame = now;
         }
@@ -522,6 +533,8 @@ void maze_run(void)
 {
     console_app_save();
     am_platform_begin();
+    uint32_t entered = *timer;
+    menu_us = load_us = peak_draw_us = 0;
     if (am_graphics_prepare()) {
         AM_GPU_CONFIG_T cfg;
         am_gpu_config(&cfg);
@@ -532,23 +545,28 @@ void maze_run(void)
         uint32_t map_seed = 0;
         bool calibrated = false;
         for (;;) {
-
-            int level = choose_level();
+            int level = choose_level(entered);
             if (level < 0) break;
             int rules = choose_rules();
             if (rules < 0) break;
             if (!calibrated && !calibrate(&zero_x, &zero_y, &sequence)) break;
             calibrated = true;
-            uint32_t next_seed = *timer ^ map_seed;
+            uint32_t selected = *timer;
+            uint32_t next_seed = selected ^ map_seed;
             if (!next_seed || next_seed == map_seed) next_seed = map_seed + 1u;
             map_seed = next_seed ? next_seed : 1u;
             Race race = {map_seed, (unsigned)level, rules != 0, NULL, &traces[0]};
-            RoundAction action;
-            do { action = play(&race, zero_x, zero_y, sequence); } while (action == RETRY);
+            RoundAction action = play(&race, zero_x, zero_y, sequence, selected);
+            while (action == RETRY) action = play(&race, zero_x, zero_y, sequence, *timer);
             if (action != NEW_MAP) break;
+            entered = *timer;
+            if (!am_graphics_prepare()) break;
         }
     }
     bool stopped = am_platform_end();
     console_app_restore();
+    putstr("Maze us: menu "); print_uint32(menu_us);
+    putstr("  map "); print_uint32(load_us);
+    putstr("  peak draw "); print_uint32(peak_draw_us); putch('\n');
     if (!stopped) putstr("Graphics stop timeout; reset the board.\n");
 }
