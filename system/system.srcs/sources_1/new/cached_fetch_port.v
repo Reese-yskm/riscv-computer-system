@@ -15,15 +15,18 @@ module cached_fetch_port(input wire clk,reset,cancel,ddr_ready,
     wire [1:0] target=req_addr[1:0]!=0?2:
         req_addr<32'h00010000 ? 0 :
         req_addr>=32'h80000000 && req_addr<32'h88000000 && ddr_ready?1:2;
-    assign req_ready=!reset && !cancel && !pending && (target==0?bram_req_ready:target==1?cache_req_ready:1'b1);
-    assign bram_req_valid=!reset && !cancel && !pending && req_valid && target==0;
-    assign cache_req_valid=!reset && !cancel && !pending && req_valid && target==1;
+    wire can_issue;
+    assign req_ready=can_issue && (target==0?bram_req_ready:target==1?cache_req_ready:1'b1);
+    assign bram_req_valid=can_issue && req_valid && target==0;
+    assign cache_req_valid=can_issue && req_valid && target==1;
     assign bram_req_addr=req_addr;assign cache_req_addr=req_addr;
     wire response_available=pending && (owner==0?bram_rsp_valid:owner==1?cache_rsp_valid:1'b1);
     assign rsp_valid=!reset && !cancel && !killed && response_available;
     assign rsp_rdata=owner==0?bram_rsp_rdata:owner==1?cache_rsp_rdata:0;
     assign rsp_error=owner==0?bram_rsp_error:owner==1?cache_rsp_error:1'b1;
     wire drain=!reset && pending && (cancel || killed || rsp_ready);
+    // Replace a completed transaction without an idle cycle.
+    assign can_issue=!reset && !cancel && (!pending || (response_available && drain));
     assign bram_rsp_ready=drain && owner==0;
     assign cache_rsp_ready=drain && owner==1;
     always @(posedge clk)begin

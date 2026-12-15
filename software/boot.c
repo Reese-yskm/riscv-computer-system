@@ -114,7 +114,7 @@ static int stop_display(void)
     return !(video[STATUS]&4u) || commit(video[FRONT],0);
 }
 
-static int menu(unsigned *selected)
+static int menu(unsigned *selected,int *console_saved)
 {
     int shown[2]={-1,-1};
     unsigned slot=(video[STATUS]&4u)?video[FRONT]^1u:0u;
@@ -124,6 +124,8 @@ static int menu(unsigned *selected)
     launcher_draw(slot,*selected,-1);
     shown[slot]=(int)*selected;
     if(!commit(slot,1)) return -1;
+    /* The character layer can be restored once the desktop is scanning. */
+    if(*console_saved) { console_app_restore();*console_saved=0; }
     slot^=1u;
 
     for(;;) {
@@ -143,12 +145,11 @@ static int menu(unsigned *selected)
 
 static void launcher_about(void)
 {
-    console_app_save();
     console_clear();
     show_about();
     putstr("\nPress any key to return to the launcher.\n");
     while(!input()) { }
-    console_app_restore();
+    /* Keep About on the character layer until menu() commits the desktop. */
 }
 
 static int pack_ready(void)
@@ -167,7 +168,7 @@ static void show_scene(int opening)
     video[4]=DDR_VIDEO_DEFAULT_FB;
     video[8]=DDR_VIDEO_DEFAULT_FB+DDR_VIDEO_SLOT_BYTES;
     unsigned selected=LAUNCH_TERMINAL;
-    int choice=-1, sound_error=0, ok=1;
+    int choice=-1, sound_error=0, ok=1, console_saved=0;
     discard_input();
     while(ok) {
         if(opening>=0) {
@@ -184,14 +185,20 @@ static void show_scene(int opening)
         while(ok) {
             video[4]=DDR_VIDEO_DEFAULT_FB;
             video[8]=DDR_VIDEO_DEFAULT_FB+DDR_VIDEO_SLOT_BYTES;
-            choice=menu(&selected);
+            choice=menu(&selected,&console_saved);
             if(choice==LAUNCH_TERMINAL) keyboard_consume_enter();
             discard_input();
             if(choice==LAUNCH_COUNT) break;
+            if(choice==LAUNCH_TYPING || choice==LAUNCH_ABOUT) {
+                console_app_save_and_hide();
+                console_saved=1;
+            }
             ok=stop_display() && choice>=0;
             if(!ok || choice==LAUNCH_TERMINAL) goto restore;
             if(choice==LAUNCH_MAZE) maze_run();
-            else if(choice==LAUNCH_TYPING) am_launch_typing();
+            else if(choice==LAUNCH_TYPING) {
+                if(!am_launch_typing_desktop()) { ok=0;goto restore; }
+            }
             else launcher_about();
             ok=(video[STATUS]&7u)==1u;
             discard_input();
@@ -200,6 +207,7 @@ static void show_scene(int opening)
 
 restore:
     if(!stop_display()) ok=0;
+    if(console_saved) console_app_restore();
     if(!(video[STATUS]&2u)) {
         video[4]=save0;video[8]=save1;video[SLOT]=saved;
     }

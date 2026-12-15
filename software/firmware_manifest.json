@@ -1,56 +1,52 @@
 {
-  "built_at": "2026-12-15T19:21:06+08:00",
-  "target": "RV32IM / ILP32 / 50 MHz; MyOS desktop, native large 3D maze and hardware game SFX",
+  "built_at": "2026-12-15T19:56:55+08:00",
+  "target": "RV32IM / ILP32 / 50 MHz, with hardware NROM launcher",
   "entry": "0x00000000",
-  "software_source_sha256": "d43e5b889ca30c9825f47c94c7aa085270c4a7f88ffde3b09682bdcaa8baba98",
-  "elf_sha256": "cbe1b9a0f812d8d23f7a9e2407b9a98ec0380b3fd401637e2c4928a43f97fb10",
+  "software_source_sha256": "39233870b61ce3e635c668179ad4efb27cda3c75ce96af18199a031359248923",
+  "elf_sha256": "bd57664bdbfb204fd86a9fda9af682301607cb1fceaf13d2d40e079442ea5e56",
   "sections": {
     ".text": {
       "address": "0x00000000",
-      "bytes": 55012
+      "bytes": 59224
     },
     ".rodata": {
       "address": "0x00100000",
-      "bytes": 10416
+      "bytes": 11508
     },
     ".data": {
-      "address": "0x001028B0",
+      "address": "0x00102CF4",
       "bytes": 308
     },
     ".bss": {
-      "address": "0x001029E8",
+      "address": "0x00102E28",
       "bytes": 113796
     }
   },
-  "bss_end": "0x0011E66C",
+  "bss_end": "0x0011EAAC",
   "stack_bottom": "0x0011F000",
   "stack_top": "0x00120000",
-  "heap_space_before_stack_bytes": 2452,
+  "heap_space_before_stack_bytes": 1364,
   "images": [
     {
       "path": "system/system.srcs/sources_1/imports/instruction.mem",
       "word_count": 16384,
-      "word_data_sha256": "d8426011ac4f48211dcf2e60cc87544455d00f5417383cc39c038099e7665dd6"
+      "word_data_sha256": "2ac4da3ca97c455b6e988213b6548e8e7d851fe83d884317c8adbf4825653c90"
     },
     {
       "path": "system/system.srcs/sources_1/imports/terminal_data.mem",
       "word_count": 32768,
-      "word_data_sha256": "ba05f12f389f95e7e076e5d7eb9a1c6bf7470359dcb8142bc397c1a4fd8d70a5"
+      "word_data_sha256": "143c86bab81b7bb5a01957248b56195e2c1fc1165f6e53da02e848a2acfbdb52"
     }
   ],
-  "bitstream_updated": true,
+  "bitstream_updated": false,
   "hardware_synthesized": true,
   "hardware_tested_on_board": false,
-  "note": "Includes desktop and LiteNES. New game sounds and current character font require MyOS_Maze_AV.bit.",
+  "note": "The paired MEM supports the hardware NROM entry after building the modified Vivado project. Existing published bitstreams do not include the NES hardware.",
   "host_tests": {
     "console_checks": 8354,
-    "editor_input_checks": 53383,
-    "am_checks": 2540,
-    "maze_maps": 600,
-    "uart_tests": 6,
     "result": "PASS"
   },
-  "project_check": "RV32IM build, native regression and GPIO/game audio XSim passed. On-board timings pending.",
+  "project_check": "RV32IM firmware build, CPU and cached-fetch regressions, 64 consecutive fetches, NES cartridge/video/audio simulation, and Vivado synthesis passed. Implementation stopped before placement with UTLZ-1: 273 BRAM18-equivalent sites required, 270 available. No new bitstream or board test.",
   "published_bitstream": {
     "path": "bitstreams/system_top.bit",
     "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",
@@ -77,6 +73,7 @@
     "setup_wns_ns": 1.316,
     "hold_whs_ns": 0.012,
     "routing_errors": 0,
-    "tested_on_board": false
+    "tested_on_board": false,
+    "firmware_matches_current_source": false
   }
 }

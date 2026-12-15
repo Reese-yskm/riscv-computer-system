@@ -276,6 +276,11 @@ void console_app_save(void)
     for(unsigned int i=0;i<8192u;++i) { saved_chars[i]=vram[i]; saved_attrs[i]=attrs[i]; }
     *cctrl=0;
 }
+void console_app_save_and_hide(void)
+{
+    console_app_save();
+    for(unsigned int i=0;i<8192u;++i) vram[i]=' ';
+}
 void console_app_restore(void)
 {
     for(unsigned int i=0;i<8192u;++i) { vram[i]=saved_chars[i]; attrs[i]=saved_attrs[i]; }

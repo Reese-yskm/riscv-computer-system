@@ -57,12 +57,19 @@ void am_bench_live_progress(unsigned done,unsigned total)
 void am_launch_typing(void)
 {
     console_app_save(); am_platform_begin();
-    int result=am_typing_game();
+    int result=am_typing_game(true);
     bool stopped=am_platform_end();
     console_app_restore();
     if(!stopped) putstr("Graphics stop timeout; terminal state saved, reset the board.\n");
     else if(result!=0) putstr("Graphics error; terminal restored.\n");
     else putstr("Typing game finished; terminal restored.\n");
+}
+int am_launch_typing_desktop(void)
+{
+    am_platform_begin();
+    int result=am_typing_game(false);
+    bool stopped=am_platform_end();
+    return stopped && result==0;
 }
 void am_launch_benchmark(unsigned int runs)
 {

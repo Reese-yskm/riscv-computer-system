@@ -104,7 +104,7 @@ module instruction_mem #(
     wire data_accept;                 // 本周期接收数据请求
 
     assign if_req_ready =
-        !reset && !if_rsp_valid;
+        !reset && (!if_rsp_valid || if_rsp_ready);
 
     assign data_req_ready =
         !reset && !data_rsp_valid;

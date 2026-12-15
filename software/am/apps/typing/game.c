@@ -119,7 +119,7 @@ static void draw_character(int x,int y,uint32_t *pixels)
   }
   io_write(AM_GPU_FBDRAW,x,y,pixels,CHAR_W,rows,false);
 }
-void render()
+void render(bool console_stats)
 {
   static int x[NCHAR], y[NCHAR];
   int n = 0;
@@ -154,6 +154,7 @@ void render()
     old_hit=hit; old_miss=miss; old_wrong=wrong;
   }
   io_write(AM_GPU_FBDRAW, 0, 0, NULL, 0, 0, true);
+  if(!console_stats) return;
   static int last_hit=-1,last_miss=-1,last_wrong=-1;
   if(pre_len && last_hit==hit && last_miss==miss && last_wrong==wrong) return;
   last_hit=hit; last_miss=miss; last_wrong=wrong;
@@ -242,46 +243,35 @@ char lut[256] = {
     [AM_KEY_Z] = 'Z',
 };
 
-int am_typing_game(void)
+int am_typing_game(bool choose_speed)
 {
   int result=0;
   typing_previous_count=0;
-  pre_len = 0; hit=miss=wrong=0; speed=1;
+  pre_len = 0; hit=miss=wrong=0; speed=2;
   srand((unsigned int)io_read(AM_TIMER_UPTIME).us);
   spawn_on_right = (rand() & 1) != 0;
   
-  printf("type a number to choose speed\n");
-  printf("fast : 1\n");
-  printf("medium : 2\n");
-  printf("slow : 3\n");
-  printf("Type 'ESC' to exit\n");
-  while (1)
-  {
-    AM_INPUT_KEYBRD_T ev = io_read(AM_INPUT_KEYBRD);
-    if (ev.keydown && ev.keycode == AM_KEY_1)
-    {
-      speed = 1;
-      break;
+  if(choose_speed) {
+    printf("type a number to choose speed\n");
+    printf("fast : 1\n");
+    printf("medium : 2\n");
+    printf("slow : 3\n");
+    printf("Type 'ESC' to exit\n");
+    while(1) {
+      AM_INPUT_KEYBRD_T ev = io_read(AM_INPUT_KEYBRD);
+      if(!ev.keydown) continue;
+      if(ev.keycode == AM_KEY_ESCAPE) goto ret;
+      if(ev.keycode == AM_KEY_1) { speed=1; break; }
+      if(ev.keycode == AM_KEY_2) { speed=2; break; }
+      if(ev.keycode == AM_KEY_3) { speed=3; break; }
     }
-    else if (ev.keydown && ev.keycode == AM_KEY_2)
-    {
-      speed = 2;
-      break;
-    }
-    else if (ev.keydown && ev.keycode == AM_KEY_3)
-    {
-      speed = 3;
-      break;
-    }
-    else if (ev.keydown && ev.keycode == AM_KEY_ESCAPE)
-        goto ret;
+    printf("Preparing game...\n");
   }
   memset(chars, 0, sizeof(chars));
-  printf("Preparing game...\n");
   if(!am_graphics_prepare_color(COL_PURPLE)) { result=1; goto ret; }
   video_init();
   /* 首次 render 先绘制计分栏，再在帧边界开启图形，避免裸底色首帧。 */
-  render();
+  render(choose_speed);
   if(!am_graphics_ok()) { result=1; goto ret; }
   
   uint64_t begin_us = io_read(AM_TIMER_UPTIME).us;
@@ -312,7 +302,7 @@ int am_typing_game(void)
 
     if (current > rendered)
     {
-      render();
+      render(choose_speed);
       if(!am_graphics_ok()) { result=1; goto ret; }
       rendered = current;
     }
@@ -321,6 +311,6 @@ int am_typing_game(void)
 ret:
   audio_game_effect(SFX_STOP);
   if(!am_graphics_end()) result=1;
-  putch('\n');
+  if(choose_speed) putch('\n');
   return result;
 }

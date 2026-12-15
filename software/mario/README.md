@@ -1,5 +1,7 @@
 # MyOS 马里奥移植
 
+要在新位流上使用 FPGA 的 6502、PPU 和 APU，请按[硬件 NROM 上板说明](README-NROM.md)操作。下面记录原有的静音 LiteNES 软件入口。
+
 本目录基于 PA am-kernels/kernels/litenes，将 NES《Super Mario Bros.》作为独立 DDR 应用运行。系统仍从 BRAM 启动，终端同步调用应用并等待其返回。不是进程或 Nanos-lite。原始来源及说明见 upstream/PROVENANCE.md。
 
 ## 马里奥启动与过场性能优化

@@ -24,7 +24,7 @@ int __am_gpu_init(void);
 void am_gpu_reset(void);
 void am_gpu_draw(const AM_GPU_FBDRAW_T *draw);
 void am_heap_reset(void);
-int am_typing_game(void);
+int am_typing_game(bool choose_speed);
 int am_dhrystone(unsigned int runs);
 void am_launch_typing(void);
 void am_launch_benchmark(unsigned int runs);

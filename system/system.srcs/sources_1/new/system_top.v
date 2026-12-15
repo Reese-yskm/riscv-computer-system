@@ -1438,12 +1438,22 @@ module system_top #(
         .control(media_write && gpu_req_addr[11:0]==12'h04c),
         .data(gpu_req_wdata),.full(pcm_full),.running(pcm_running),
         .underrun(pcm_underrun),.played(pcm_played),.drive_low(pcm_low));
+    wire [31:0] nes_status;
+    wire nes_active,nes_hs,nes_vs,nes_audio_low;
+    wire [11:0] nes_rgb;
+    nes_hardware u_nes(.sys_clk(sys_clk),.sys_reset(cpu_reset),
+        .pixel_clk(pixel_clk),.pixel_reset(pixel_reset),
+        .control_write(media_write && gpu_req_addr[11:0]==12'h078),
+        .cartridge_write(media_write && gpu_req_addr[11:0]==12'h07c),
+        .pad_write(media_write && gpu_req_addr[11:0]==12'h080),
+        .write_data(gpu_req_wdata),.status(nes_status),.active(nes_active),
+        .rgb(nes_rgb),.hsync(nes_hs),.vsync(nes_vs),.drive_low(nes_audio_low));
     ddr_video u_ddr_video(.clk(sys_clk),.reset(sys_reset),
-        .boot_status({24'b0,1'b1,(ENABLE_DDR!=0),down_sync[1],pcm_underrun,pcm_running,pcm_full,film_fault,film_busy}),
+        .boot_status({23'b0,1'b1,1'b1,(ENABLE_DDR!=0),down_sync[1],pcm_underrun,pcm_running,pcm_full,film_fault,film_busy}),
         .perf_cycles(perf_cycles),.perf_retired(perf_retired),.perf_mem_wait(perf_mem_wait),
         .perf_mul_wait(perf_mul_wait),.perf_redirects(perf_redirects),.perf_pc(perf_pc),
         .allow_fill(allow_fill),
-        .boot_played(pcm_played),
+        .boot_played(pcm_played),.nes_status(nes_status),
         .pixel_clk(pixel_clk),.pixel_reset(pixel_reset),.ddr_ready(ddr_ready_sync[1]),
         .req_valid(dev_req_valid[TARGET_GPU] && video_select),.req_ready(video_req_ready),
         .req_addr(gpu_req_addr),.req_write(gpu_req_write),.req_wdata(gpu_req_wdata),.req_wstrb(gpu_req_wstrb),
@@ -1489,11 +1499,11 @@ module system_top #(
         .m_rvalid(scan_rvalid),
         .m_rready(scan_rready));
     // 模式仅在新扫描器帧边界切换；显示器可能需要重新锁定分辨率。
-    assign VGA_R=ddr_display_active?ddr_r:legacy_r;
-    assign VGA_G=ddr_display_active?ddr_g:legacy_g;
-    assign VGA_B=ddr_display_active?ddr_b:legacy_b;
-    assign VGA_HS=ddr_display_active?ddr_hs:legacy_hs;
-    assign VGA_VS=ddr_display_active?ddr_vs:legacy_vs;
+    assign VGA_R=nes_active?nes_rgb[11:8]:ddr_display_active?ddr_r:legacy_r;
+    assign VGA_G=nes_active?nes_rgb[7:4]:ddr_display_active?ddr_g:legacy_g;
+    assign VGA_B=nes_active?nes_rgb[3:0]:ddr_display_active?ddr_b:legacy_b;
+    assign VGA_HS=nes_active?nes_hs:ddr_display_active?ddr_hs:legacy_hs;
+    assign VGA_VS=nes_active?nes_vs:ddr_display_active?ddr_vs:legacy_vs;
     gpu_device u_gpu_device (
         .clk(sys_clk),.reset(bus_reset),
         .req_valid(gpu_req_valid),.req_ready(gpu_req_ready),
@@ -1554,7 +1564,7 @@ module system_top #(
     wire beep_start, beep_busy;
     wire [2:0] beep_sound;
     wire beep_low;
-    assign AUD_PWM=(pcm_running?pcm_low:beep_low)?1'b0:1'bz;
+    assign AUD_PWM=(nes_active?nes_audio_low:pcm_running?pcm_low:beep_low)?1'b0:1'bz;
     audio_beep u_audio_beep (
         .clk(sys_clk),.reset(cpu_reset),.start(beep_start),.sound(beep_sound),
         .busy(beep_busy),.audio_pwm(),.drive_low(beep_low),.audio_sd(AUD_SD)

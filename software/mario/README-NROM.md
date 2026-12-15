@@ -1,0 +1,45 @@
+# MyOS 硬件 NROM 入口
+
+硬件版 `mario` 使用通用 NES Mapper 0 核心。RV32IM 负责加载卡带数据、传入按键及退出，6502 兼容核、PPU 和 APU 在 FPGA 内独立运行。工程资源中只有通用核心和测试程序。卡带由用户从本机加载。
+
+## 构建
+
+当前版本在 Nexys A7-100T 上已通过综合，布局前 DRC 报 `UTLZ-1`。实现需要 273 个 RAMB18 等效位置，器件有 270 个。当前提交尚无可烧录的硬件 NROM 位流。
+
+本次两份 BRAM 初始镜像已更新。重新打开 `system/system.xpr`，确认 Design Sources 中有 `nes_hardware`，复位旧的综合运行，再执行 **Generate Bitstream**。生成后检查布线报告的 Setup 和 Hold 时序以及 BRAM 用量。GUI 的位流在 `system/system.runs/impl_1/system_top.bit`。
+
+如果当前打开的工程里 `u_nes` 仍显示问号，先在 Vivado Tcl Console 运行下面的命令，看到 `NES source registration OK` 后继续生成位流。
+
+```tcl
+source {F:/DigitalDesign/riscv-computer-system/system/register_nes_sources.tcl}
+reset_run synth_1
+```
+
+以后修改固件时，在 WSL 的工程 `software` 目录运行 `make`，将同一批产物中的 `build/instruction.mem`、`build/data.mem` 分别复制到 `system/system.srcs/sources_1/imports/instruction.mem`、`terminal_data.mem`。
+
+如需批处理，在 Windows PowerShell 的工程根目录运行下面的命令，按实际 Vivado 安装目录替换路径。
+
+```powershell
+& 'F:/Xilinx/Vivado/2020.2/bin/vivado.bat' -mode batch -source system/build_myos_nes.tcl
+```
+
+布局布线和时序检查通过后，脚本在 `release/nes/` 生成 `MyOS_NROM.bit`、`MyOS_NROM.ltx` 和报告。两份 MEM 在同一次综合中初始化 BRAM。
+
+## 加载与操作
+
+在 Hardware Manager 烧录本轮生成的 bit，选同一次构建的 .ltx，刷新后确认出现 `hw_axi`。将 SW14 拨到 0，等待 DDR 就绪。在 Vivado Tcl Console 粘贴下面的命令，将第一行换成自己已有的 `.nes` 卡带镜像。
+
+```tcl
+set ::myos_nes_rom {F:/path/to/your-cartridge.nes}
+source {F:/DigitalDesign/riscv-computer-system/software/mario/load_nes.tcl}
+```
+
+支持 iNES 1.0 Mapper 0、16 KiB 或 32 KiB PRG、8 KiB CHR 的卡带。提示 `NROM cartridge ready` 后，从桌面选 Terminal，在 MyOS 终端输入 `mario`。串口出现 `NES hardware` 即进入硬件路径。SW15 拨下用 PS/2 键盘，方向键或 WASD 移动，J/Z/空格为 A，K/X 为 B，Enter 开始，Esc/Q 退出。串口控制为短按脉冲。APU 音频从 J8 以单声道输出，可接有线耳机或有源音箱。 [Nexys A7 官方手册](https://digilent.com/reference/_media/reference/programmable-logic/nexys-a7/nexys-a7_rm.pdf#page=30)
+
+卡带暂存于不缓存的 DDR 地址 `0x87e00000`，壁纸沿用原来的 DDR 地址。游戏硬件内部使用索引色双帧缓冲，输出 800×600，中央游戏画面为 512×480。断电或重新烧录后需重新加载卡带。旧位流仍可用原有软件模拟入口，软件版为静音。
+
+## 来源
+
+[fpganes](https://github.com/strigeus/fpganes) 固定在提交 `bb36b11b7ade5aa32f90a1fa55039cc6a37cb50a`，GPL-2.0。核心文件及许可在 `system/system.srcs/sources_1/new/nes_core/`。本工程调整了 Vivado 的源码和时序兼容性，只保留通用 NROM 地址映射，并增加 MyOS 板级接入。
+
+自带 RTL 冒烟测试使用原创短程序，检查卡带加载、CPU 执行、手柄输入、双缓冲扫描输出、APU 样本和退出。实际验收时，进入关卡后试方向键和跳跃，听 J8 音频，再按 Esc 回终端并重新启动一次。

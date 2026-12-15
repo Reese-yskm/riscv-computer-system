@@ -9,6 +9,7 @@
 #include <sys/mman.h>
 #endif
 #include "sys.h"
+#include "am_apps.h"
 #include "nexysa7.h"
 #include <klib.h>
 #include <am-graphics.h>
@@ -39,7 +40,7 @@ int uart_try_get(uint8_t *c)
     if(!scripted_game) return 0;
     *(volatile uint32_t *)TIMER_LOW_ADDR+=50000u;
     ++received_calls;
-    if(received_calls==1) { *c='1'; return 1; }
+    if(scripted_game==1 && received_calls==1) { *c='1'; return 1; }
     if(received_calls==18) { *c=27; return 1; }
     return 0;
 }
@@ -48,13 +49,13 @@ int console_uart_selected(void) { return (*(volatile uint32_t *)GPIO_BASE & (1u<
 void am_host_frame_advance(void) { ++*(volatile uint32_t *)AM_GPU_FRAME; }
 void serial_keys_reset(void) { }
 extern int Arr_2_Glob[50][50];
-extern int hit,miss,wrong,typing_previous_count;
+extern int hit,miss,wrong,typing_previous_count,speed;
 extern struct character { char ch; int x,y,v,t; } chars[128];
 static unsigned last_effect;
 void audio_game_effect(unsigned effect) { last_effect=effect; }
 void check_hit(char ch);
 void game_logic_update(int frame);
-void render(void);
+void render(bool console_stats);
 static uint8_t hud_copy[32*640];
 /* 模拟帧边界的延迟确认，不在写寄存器的同一时刻切前台。
  * 每次 DDR 写都检查角色及行边界；原字符显存仍由真实 sys.c 管理。 */
@@ -233,6 +234,21 @@ static void test_ddr_backend(void)
         CHECK(*(volatile uint32_t *)DISP_CURSOR_ROW==expected_row && *(volatile uint32_t *)DISP_CURSOR_COL==expected_col);
         CHECK(*(volatile uint32_t *)DISP_CURSOR_CTRL==(DISP_CURSOR_ENABLE|DISP_CURSOR_BLINK));
     }
+    /* Desktop launch has no speed selection, and the hidden text layer
+     * stays blank until the caller restores it behind the desktop. */
+    console_app_save_and_hide();
+    CHECK(*(volatile uint32_t *)DISP_CURSOR_CTRL==0);
+    unsigned int presents_before=video_presents;
+    size_t output_before=output_len;
+    received_calls=0;scripted_game=2;
+    CHECK(am_launch_typing_desktop());
+    scripted_game=0;
+    CHECK(received_calls==18 && speed==2);
+    CHECK(video_presents>presents_before && output_len==output_before);
+    for(unsigned i=0;i<8192u;++i) CHECK(((volatile char *)VGA_START)[i]==' ');
+    console_app_restore();
+    CHECK(!memcmp(chars_expected,(void *)VGA_START,8192));
+
     /* 丢失换帧确认时不永久卡住；确认恢复后可关闭显示并再次进入。 */
     CHECK(am_graphics_prepare());video_stall=1;CHECK(!am_graphics_show());CHECK(!am_graphics_ok());
     video_stall=0;CHECK(am_graphics_end());CHECK((video_regs[0x14u/4u]&6u)==0u);
@@ -347,9 +363,9 @@ int main(void)
     screen_w=saved_width;
     chars[0]=(struct character){ .ch='A',.x=16,.y=40,.v=4,.t=0 };
     check_hit('A'); CHECK(hit==1 && chars[0].v<0 && last_effect==SFX_TYPE_HIT);
-    game_logic_update(1); render();
+    game_logic_update(1); render(true);
     memcpy(hud_copy,(void *)AM_GPU_FB_BASE,sizeof(hud_copy));
-    game_logic_update(2); render();
+    game_logic_update(2); render(true);
     CHECK(!memcmp(hud_copy,(void *)AM_GPU_FB_BASE,sizeof(hud_copy)));
     check_hit('Z'); CHECK(wrong==1 && last_effect==SFX_TYPE_WRONG);
     chars[0]=(struct character){ .ch='B',.x=16,.y=463,.v=5,.t=0 };

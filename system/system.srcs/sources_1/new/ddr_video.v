@@ -57,7 +57,7 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
     input wire m_rlast,
     input wire m_rvalid,
     output wire m_rready,
-    input wire [31:0] boot_status,boot_played,
+    input wire [31:0] boot_status,boot_played,nes_status,
     input wire [31:0] perf_cycles,perf_retired,perf_mem_wait,perf_mul_wait,perf_redirects,perf_pc,
     output wire allow_fill,
     output wire display_active,
@@ -170,6 +170,8 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
                     12'h060:begin rsp_rdata<=perf_mul_wait;if(req_write)rsp_error<=1;end
                     12'h064:begin rsp_rdata<=perf_redirects;if(req_write)rsp_error<=1;end
                     12'h068:begin rsp_rdata<=perf_pc;if(req_write)rsp_error<=1;end
+                    12'h074:begin rsp_rdata<=nes_status;if(req_write) rsp_error<=1;end
+                    12'h078,12'h07c,12'h080: if(!req_write || !(&req_wstrb)) rsp_error<=1;
                     12'h040:begin rsp_rdata<=3;if(req_write)rsp_error<=1;end
                     default:rsp_error<=1;
                 endcase

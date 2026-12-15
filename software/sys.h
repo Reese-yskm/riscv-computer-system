@@ -75,6 +75,7 @@ void shell_prompt(void);
 void vga_init(void);
 void console_clear(void);
 void console_app_save(void);
+void console_app_save_and_hide(void);
 void console_app_restore(void);
 void putch(char ch);
 void vga_putch(char ch); /* 只显示，不镜像到串口，供原始密文输出使用。 */
