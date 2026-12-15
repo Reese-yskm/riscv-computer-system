@@ -128,6 +128,8 @@ module cpu_core (
     output wire        commit_valid,
     output wire [31:0] commit_pc,
     output wire [31:0] commit_instr,
+    output reg [31:0] perf_cycles,perf_retired,perf_mem_wait,perf_mul_wait,perf_redirects,
+    output reg [31:0] perf_pc,
     output wire        icache_invalidate // FENCE.I：清除缓存并重取后续指令
 );
 
@@ -1017,4 +1019,17 @@ module cpu_core (
         end
     end
 
+    always @(posedge clk) begin
+        if(reset) begin
+            perf_cycles<=0;perf_retired<=0;perf_mem_wait<=0;
+            perf_mul_wait<=0;perf_redirects<=0;perf_pc<=0;
+        end else if(!halted) begin
+            perf_cycles<=perf_cycles+1'b1;
+            if(commit_valid) begin perf_retired<=perf_retired+1'b1;perf_pc<=commit_pc;end
+            if(MEM_valid && MEM_is_memory && !MEM_complete) perf_mem_wait<=perf_mem_wait+1'b1;
+            if(EX_valid && EX_is_muldiv && !(EX_muldiv_started && muldiv_result_valid))
+                perf_mul_wait<=perf_mul_wait+1'b1;
+            if(redirect_valid) perf_redirects<=perf_redirects+1'b1;
+        end
+    end
 endmodule

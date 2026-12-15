@@ -233,8 +233,11 @@ module system_top #(
     wire [31:0] cpu_commit_instr;
 
     wire cpu_icache_invalidate;
+    wire [31:0] perf_cycles,perf_retired,perf_mem_wait,perf_mul_wait,perf_redirects,perf_pc;
     cpu_core u_cpu_core (
         .icache_invalidate(cpu_icache_invalidate),
+        .perf_cycles(perf_cycles),.perf_retired(perf_retired),.perf_mem_wait(perf_mem_wait),
+        .perf_mul_wait(perf_mul_wait),.perf_redirects(perf_redirects),.perf_pc(perf_pc),
         .clk            (sys_clk),
         .reset          (cpu_reset),
 
@@ -869,7 +872,7 @@ module system_top #(
         .ddr_rlast(raw_rlast),
         .ddr_rvalid(raw_rvalid),
         .ddr_rready(raw_rready));
-    wire film_start,film_busy,film_fault;
+    wire film_start,film_busy,film_fault,allow_fill;
     wire [31:0] gpu_req_wdata;
     generate if(ENABLE_DDR) begin: g_ddr
         clk_wiz_ddr clocks(.clk_in1(board_clk),.clk_out1(ddr_ref_clk),
@@ -970,6 +973,7 @@ module system_top #(
 
         boot_player player(.clk(sys_clk),.reset(ddr_cpu_reset),
             .start(film_start),.command(gpu_req_wdata),.busy(film_busy),.fault(film_fault),
+            .allow_fill(allow_fill),
             .araddr(film_araddr),
             .arvalid(film_arvalid),
             .arready(film_arready),
@@ -1435,7 +1439,10 @@ module system_top #(
         .data(gpu_req_wdata),.full(pcm_full),.running(pcm_running),
         .underrun(pcm_underrun),.played(pcm_played),.drive_low(pcm_low));
     ddr_video u_ddr_video(.clk(sys_clk),.reset(sys_reset),
-        .boot_status({26'b0,down_sync[1],pcm_underrun,pcm_running,pcm_full,film_fault,film_busy}),
+        .boot_status({24'b0,1'b1,(ENABLE_DDR!=0),down_sync[1],pcm_underrun,pcm_running,pcm_full,film_fault,film_busy}),
+        .perf_cycles(perf_cycles),.perf_retired(perf_retired),.perf_mem_wait(perf_mem_wait),
+        .perf_mul_wait(perf_mul_wait),.perf_redirects(perf_redirects),.perf_pc(perf_pc),
+        .allow_fill(allow_fill),
         .boot_played(pcm_played),
         .pixel_clk(pixel_clk),.pixel_reset(pixel_reset),.ddr_ready(ddr_ready_sync[1]),
         .req_valid(dev_req_valid[TARGET_GPU] && video_select),.req_ready(video_req_ready),

@@ -1,6 +1,54 @@
 #include "nexysa7.h"
 #include "sys.h"
+#include "cache.h"
+#include "ddr_video.h"
 #include <am-graphics.h>
+
+enum { BENCH_COUNTERS = 9 };
+static uint32_t bench_previous[BENCH_COUNTERS];
+
+static bool bench_has_counters(void)
+{
+#ifdef AM_HOST_TEST
+    return false;
+#else
+    return (*(volatile const uint32_t *)(DDR_VIDEO_BASE+0x44u)&128u)!=0u;
+#endif
+}
+
+static void bench_read(uint32_t sample[BENCH_COUNTERS])
+{
+    volatile const uint32_t *video=(volatile const uint32_t *)DDR_VIDEO_BASE;
+    for(unsigned i=0;i<5;++i) sample[i]=video[0x54u/4u+i];
+    for(unsigned i=0;i<4;++i) sample[5+i]=cache_register(0x10u+4u*i);
+}
+
+bool am_bench_live_begin(void)
+{
+    if(!bench_has_counters()) return false;
+    bench_read(bench_previous);
+    putstr("Live counters: delta per work interval. DDR cache excludes BRAM.\n");
+    return true;
+}
+
+static void bench_value(const char *name,uint32_t value)
+{
+    putstr(name);print_uint32(value);
+}
+
+void am_bench_live_progress(unsigned done,unsigned total)
+{
+    uint32_t delta[BENCH_COUNTERS];
+    bench_read(delta);
+    for(unsigned i=0;i<BENCH_COUNTERS;++i) delta[i]-=bench_previous[i];
+    bench_value("RUN ",done);bench_value("/",total);
+    bench_value("  CLK ",delta[0]);bench_value("  INST ",delta[1]);
+    bench_value("  MEMWAIT ",delta[2]);bench_value("  MWAIT ",delta[3]);
+    bench_value("  REDIR ",delta[4]);putch('\n');
+    bench_value("DDR  D HIT ",delta[5]);bench_value(" MISS ",delta[6]);
+    bench_value("  I HIT ",delta[7]);bench_value(" MISS ",delta[8]);putch('\n');
+    bench_read(bench_previous);
+}
 
 /* ============================================================
  * 终端内的应用调用：保存字符画面及状态，返回后恢复同一终端。
@@ -26,6 +74,8 @@ void am_launch_benchmark(unsigned int runs)
     putstr("CPU          : RV32IM / 50 MHz\n");
     putstr("Build        : GCC "); putstr(__VERSION__); putstr(" / -O1\n");
     putstr("Iterations   : "); print_uint32(runs); putch('\n');
+    if(!bench_has_counters())
+        putstr("Hardware counters unavailable on this bitstream.\n");
     putstr("---------------------------------------------\n");
     (void)am_dhrystone(runs);
     console_set_color(CONSOLE_CYAN);

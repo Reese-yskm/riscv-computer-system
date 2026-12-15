@@ -751,7 +751,10 @@ Boolean check(int cond) {
 }
 
 void Start_Timer() {timer_start = io_read(AM_TIMER_UPTIME).us;}
-void Stop_Timer()  {elapsed_us = io_read(AM_TIMER_UPTIME).us - timer_start;}
+void Stop_Timer()  {elapsed_us += io_read(AM_TIMER_UPTIME).us - timer_start;}
+
+extern bool am_bench_live_begin(void);
+extern void am_bench_live_progress(unsigned done,unsigned total);
 
 int am_dhrystone (unsigned int runs)
 /*****/
@@ -761,7 +764,7 @@ int am_dhrystone (unsigned int runs)
 {
         One_Fifty       Int_1_Loc;
   REG   One_Fifty       Int_2_Loc = 0;
-        One_Fifty       Int_3_Loc;
+        One_Fifty       Int_3_Loc = 0;
   REG   char            Ch_Index;
         Enumeration     Enum_Loc;
         Str_30          Str_1_Loc;
@@ -806,6 +809,9 @@ int am_dhrystone (unsigned int runs)
     /* Start timer */
     /***************/
 
+    bool live = am_bench_live_begin();
+    unsigned interval = (runs + 7u) / 8u, next = interval;
+    elapsed_us = 0;
     Start_Timer();
 
     for (Run_Index = 1; Run_Index <= Number_Of_Runs; ++Run_Index)
@@ -850,6 +856,12 @@ int am_dhrystone (unsigned int runs)
 	/* Int_1_Loc == 1, Int_2_Loc == 13, Int_3_Loc == 7 */
       Proc_2 (&Int_1_Loc);
 	/* Int_1_Loc == 5 */
+      if (live && ((unsigned)Run_Index == next || (unsigned)Run_Index == runs)) {
+        Stop_Timer();
+        am_bench_live_progress((unsigned)Run_Index, runs);
+        next += interval;
+        Start_Timer();
+      }
     } /* loop "for Run_Index" */
 
     /**************/

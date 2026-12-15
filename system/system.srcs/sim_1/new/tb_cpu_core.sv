@@ -819,6 +819,12 @@ module tb_cpu_core;
         check(if_wait_count > 0, "Instruction request waiting exercised");
         check(data_wait_count > 0, "Data request waiting exercised");
         check(commit_count > 50, "Main program executed enough instructions");
+        check(dut.perf_retired == commit_count, "Hardware retired counter matches monitor");
+        check(dut.perf_cycles > dut.perf_retired, "Cycle counter includes bubbles");
+        check(dut.perf_mem_wait >= data_wait_count && dut.perf_mem_wait != 0,
+              "Memory wait counter covers bus stalls");
+        check(dut.perf_redirects != 0 && dut.perf_pc[1:0] == 0,
+              "Taken control transfers and last retired PC are visible");
 
         // ----------------------------------------------------
         // RV32M 边界：八条指令均经真实译码、EX、MEM、WB。
@@ -910,6 +916,7 @@ module tb_cpu_core;
 
         reset_cpu();
         run_until_halt("RV32M mixed dependencies", 5, end_pc, 32'h0010_0073);
+        check(dut.perf_mul_wait != 0, "Multiply and divide waiting is visible");
         check(dut.u_regfile.regs[0] === 0, "M instructions preserve x0");
         check(dut.u_regfile.regs[2] === 9, "M rd/rs1/rs2 overlap");
         check(dut.u_regfile.regs[3] === 32'hFFFF_FFEB, "MUL signed low");

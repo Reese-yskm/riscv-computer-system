@@ -47,7 +47,7 @@ mario.o: mario.c mario/api.h sys.h ddr_video.h
 	$(CC) $(CFLAGS) -c $< -o $@
 about.o boot.o: %.o: %.c sys.h ddr_video.h
 	$(CC) $(CFLAGS) -c $< -o $@
-maze.o: maze.c sys.h am/include/nexysa7.h am/include/am-graphics.h
+maze.o: maze.c maze_view.h sys.h am/include/nexysa7.h am/include/am-graphics.h
 	$(CC) $(CFLAGS) -c $< -o $@
 editor.o input.o audio.o: %.o: %.c sys.h
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -56,7 +56,7 @@ eval.o: eval.c eval.h sys.h
 startup.o: startup.S
 	$(CC) $(ARCH) -fno-pic -fno-pie -g -c $< -o $@
 
-$(OUT)/am/%.o: am/%.c sys.h ddr_video.h $(wildcard am/include/*.h)
+$(OUT)/am/%.o: am/%.c sys.h ddr_video.h cache.h $(wildcard am/include/*.h)
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
