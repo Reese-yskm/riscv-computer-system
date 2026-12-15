@@ -9,7 +9,7 @@ ELF := $(OUT)/main.elf
 AM_SOURCES := $(wildcard am/platform/nexysa7/*.c) $(wildcard am/klib/*.c) $(wildcard am/assets/*.c) \
               $(wildcard am/apps/typing/*.c) $(wildcard am/apps/dhrystone/*.c)
 AM_OBJS := $(patsubst %.c,$(OUT)/%.o,$(AM_SOURCES))
-OBJS := main.o sys.o key.o uart.o shell.o about.o boot.o mario.o maze.o editor.o input.o audio.o eval.o startup.o $(AM_OBJS)
+OBJS := main.o sys.o key.o uart.o shell.o about.o boot.o launcher.o mario.o maze.o editor.o input.o audio.o eval.o startup.o $(AM_OBJS)
 
 ARCH := -march=rv32im -mabi=ilp32 -mcmodel=medany -mstrict-align \
         -mno-relax -msmall-data-limit=0
@@ -45,7 +45,9 @@ shell.o: shell.c sys.h am_apps.h eval.h
 	$(CC) $(CFLAGS) -c $< -o $@
 mario.o: mario.c mario/api.h sys.h ddr_video.h
 	$(CC) $(CFLAGS) -c $< -o $@
-about.o boot.o: %.o: %.c sys.h ddr_video.h
+boot.o launcher.o: launcher.h
+boot.o: am_apps.h
+about.o boot.o launcher.o: %.o: %.c sys.h ddr_video.h
 	$(CC) $(CFLAGS) -c $< -o $@
 maze.o: maze.c maze_view.h sys.h am/include/nexysa7.h am/include/am-graphics.h
 	$(CC) $(CFLAGS) -c $< -o $@

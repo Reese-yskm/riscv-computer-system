@@ -33,7 +33,7 @@ static int present(const uint8_t *pixels,const uint8_t *previous,const uint16_t 
         volatile uint32_t *lower=upper+512u;
         for(unsigned x=0;x<256;x++) {
             unsigned at=y*256u+x;
-            if(pixels[at]==previous[at]) continue;
+            if(previous && pixels[at]==previous[at]) continue;
             uint32_t c=palette[pixels[at]&63u],pair=c|(c<<16);
             upper[x]=lower[x]=pair;
         }
@@ -49,6 +49,16 @@ static int present(const uint8_t *pixels,const uint8_t *previous,const uint16_t 
     }
     if(video[13]!=target) return 0;
     visible=1;target^=1u;return 1;
+}
+
+/* 0x44 bit6 is advertised only by bitstreams with AXI framebuffer fill. */
+static int clear_slot(unsigned slot)
+{
+    if(video[17]&1u) return 0;
+    video[17]=0x4a000000u|slot;
+    uint32_t start=stamp();
+    while(video[17]&1u) if(stamp()-start>250000u) return 0;
+    return !(video[17]&2u);
 }
 
 void mario_run(unsigned interval)
@@ -68,7 +78,9 @@ void mario_run(unsigned interval)
     target=0;visible=0;
     video[4]=DDR_VIDEO_DEFAULT_FB;video[8]=DDR_VIDEO_DEFAULT_FB+DDR_VIDEO_SLOT_BYTES;
     /* Clear the two borders once. Module first frames cover the game rectangle. */
-    for(unsigned s=0;s<2;s++) {
+    if(video[17]&64u) {
+        if(!clear_slot(0) || !clear_slot(1)) goto restore;
+    } else for(unsigned s=0;s<2;s++) {
         volatile uint32_t *fb=(volatile uint32_t *)(uintptr_t)(DDR_VIDEO_DEFAULT_FB+s*DDR_VIDEO_SLOT_BYTES);
         for(unsigned y=0;y<600;y++) for(unsigned x=0;x<400;x++) {
             if(y<60 || y>=540 || x<72 || x>=328) fb[y*512u+x]=0;

@@ -45,7 +45,7 @@ static const command_entry commands[] = {
     {"bench", "bench [RUNS]", "Dhrystone; 100..1000000 runs, default 10000.",
      "bench 10000", "PASS/FAIL, time, throughput and course reference score.", cmd_bench},
     {"boot", "boot", "Replay the MyOS opening and wallpaper.",
-     "boot", "Press a key to return to this terminal.", cmd_boot},
+     "boot", "Opening, wallpaper and MyOS desktop.", cmd_boot},
     {"crypt", "crypt", "LFSR demo; SW15=1, nonzero SW[7:0] key.",
      "crypt", "Raw transformed text; BTNU reloads, Ctrl+] exits.", cmd_crypt},
     {"echo", "echo [TEXT]", "Print text literally; numbers are supported.",

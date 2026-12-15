@@ -1,7 +1,7 @@
 #ifndef MYOS_MARIO_API_H
 #define MYOS_MARIO_API_H
 #include <am.h>
-#define MARIO_ABI 0x4d415201u
+#define MARIO_ABI 0x4d415202u
 #define MARIO_IMAGE 0x86000000u
 #define MARIO_LIMIT 0x86800000u
 #define MARIO_HEADER 0x87f02000u

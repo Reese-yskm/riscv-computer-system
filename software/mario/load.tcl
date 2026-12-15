@@ -10,7 +10,7 @@ set f [open [file join $::myos_mario_dir build/index.bin] rb]
 set header [read $f]
 close $f
 binary scan $header i4 fields
-if {[string length $header]!=16 || [lindex $fields 0]!=0x4d415201 ||
+if {[string length $header]!=16 || [lindex $fields 0]!=0x4d415202 ||
     [lindex $fields 1]<40976 || [lindex $fields 1]>0x100000 ||
     [file size [file join $::myos_mario_dir build/mario.bin]]!=[lindex $fields 1]} {error "Build mario first."}
 reset_hw_axi $::myos::master

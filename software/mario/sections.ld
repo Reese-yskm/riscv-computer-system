@@ -11,6 +11,7 @@ SECTIONS {
   _bss_start = .; *(.bss .bss.* .sbss .sbss.*) *(COMMON)
   . = ALIGN(16); _bss_end = .;
  } > APP
+ .frame_work (NOLOAD) : { *(.frame_work) . = ALIGN(16); } > APP
  .stack (NOLOAD) : { . += 65536; _stack_top = .; } > APP
  ASSERT(_stack_top < 0x86800000, "Mario DDR overflow")
  /DISCARD/ : { *(.comment .note* .eh_frame* .riscv.attributes) }

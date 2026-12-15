@@ -103,6 +103,6 @@ proc ::myos::load {} {
     check 0x87f00020 [string range $index 32 39]
     transaction 0x87f00000 [string range $index 0 7]
     check 0x87f00000 $index
-    puts "MyOS ready in [expr {[clock seconds]-$start}] s. Press BTND or type boot."
+    puts "MyOS ready in [expr {[clock seconds]-$start}] s. Replay with BTND or boot."
 }
 if {![info exists ::myos::library_only] || !$::myos::library_only} {::myos::load}

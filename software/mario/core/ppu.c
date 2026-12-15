@@ -2,10 +2,11 @@
 #include "cpu.h"
 #include "fce.h"
 #include "memory.h"
+#include "api.h"
 #include <klib.h>
 
-//#define PROFILE
-//#define HAS_US_TIMER
+extern const mario_api *mario_host;
+uint32_t ppu_cpu_us, ppu_work_us;
 
 PPU_STATE ppu;
 
@@ -20,7 +21,8 @@ static byte ppu_latch;
 static const word ppu_base_nametable_addresses[4] = { 0x2000, 0x2400, 0x2800, 0x2C00 };
 
 // For sprite-0-hit checks
-static byte ppu_screen_background[240][256];
+/* Sprite-zero overlap only uses the current scanline. */
+static uint32_t background_opaque[8];
 
 // Precalculated tile high and low bytes addition for pattern tables
 /* Spread each source bit into a two-bit field: 512 bytes instead of 1 MiB. */
@@ -130,45 +132,46 @@ void ppu_ram_write(word address, byte data) {
 
 // Rendering
 
-void ppu_draw_background_scanline(bool mirror) {
-  int tile_x;
-  for (tile_x = ppu_shows_background_in_leftmost_8px() ? 0 : 1; tile_x < 32; tile_x ++) {
-    // Skipping off-screen pixels
-    if (((tile_x << 3) - ppu.PPUSCROLL_X + (mirror ? 256 : 0)) > 256)
-      continue;
-
-    int tile_y = ppu.scanline >> 3;
-    int tile_index = ppu_ram_read(ppu_base_nametable_address() + tile_x + (tile_y << 5) + (mirror ? 0x400 : 0));
-    word tile_address = ppu_background_pattern_table_address() + 16 * tile_index;
-
-    int y_in_tile = ppu.scanline & 0x7;
-    byte l = ppu_ram_read(tile_address + y_in_tile);
-    byte h = ppu_ram_read(tile_address + y_in_tile + 8);
-
-    int x;
-    for (x = 0; x < 8; x ++) {
-      byte color = pattern(l,h,7-x);
-
-      // Color 0 is transparent
-      if (color != 0) {
-        word attribute_address = (ppu_base_nametable_address() + (mirror ? 0x400 : 0) + 0x3C0 + (tile_x >> 2) + (ppu.scanline >> 5) * 8);
-        bool top = (ppu.scanline % 32) < 16;
-        bool left = (tile_x % 4 < 2);
-
-        byte palette_attribute = ppu_ram_read(attribute_address);
-
-        if (!top) { palette_attribute >>= 4; }
-        if (!left) { palette_attribute >>= 2; }
-        palette_attribute &= 3;
-
-        word palette_address = 0x3F00 + (palette_attribute << 2);
-        int idx = ppu_ram_read(palette_address + color);
-
-        int px=(tile_x<<3)+x-ppu.PPUSCROLL_X+(mirror?256:0);
-        if(px>=0 && px<256) ppu_screen_background[ppu.scanline][px]=color;
-
-        draw((tile_x << 3) + x - ppu.PPUSCROLL_X + (mirror ? 256 : 0), ppu.scanline + 1, idx); // bg
+static void ppu_draw_background_scanline(bool mirror, bool track_hit) {
+  unsigned base=ppu_base_nametable_address()+(mirror?0x400u:0);
+  unsigned tile_row=(unsigned)ppu.scanline>>3;
+  unsigned pattern_row=(unsigned)ppu.scanline&7u;
+  int scroll=(mirror?256:0)-ppu.PPUSCROLL_X;
+  for(int tile_x=ppu_shows_background_in_leftmost_8px()?0:1;tile_x<32;tile_x++) {
+    int start=tile_x*8+scroll;
+    if(start>=SCR_W) break;
+    if(start<=-8) continue;
+    int tile=ppu_ram_read((word)(base+(unsigned)tile_x+tile_row*32));
+    unsigned addr=ppu_background_pattern_table_address()+16u*(unsigned)tile+pattern_row;
+    byte l=ppu_ram_read((word)addr),h=ppu_ram_read((word)(addr+8));
+    if(!(l|h)) continue;
+    unsigned palette_address=0;
+    if(fce_capture_frame) {
+      unsigned attr=ppu_ram_read((word)(base+0x3c0u+(unsigned)(tile_x>>2)
+                                  +((unsigned)ppu.scanline>>5)*8u));
+      unsigned shift=((ppu.scanline&16)?4u:0u)+((tile_x&2)?2u:0u);
+      palette_address=0x3f00u+(((attr>>shift)&3u)<<2);
+    }
+    if(track_hit) {
+      /* Convert NES bit order once and OR the eight opaque pixels as a tile. */
+      unsigned mask=l|h;
+      mask=((mask&0x55u)<<1)|((mask>>1)&0x55u);
+      mask=((mask&0x33u)<<2)|((mask>>2)&0x33u);
+      mask=((mask&15u)<<4)|(mask>>4);
+      if(start<0) {
+        background_opaque[0]|=mask>>(unsigned)-start;
+      } else {
+        unsigned block=(unsigned)start>>5, shift=(unsigned)start&31u;
+        background_opaque[block]|=mask<<shift;
+        if(shift>24u && block<7u) background_opaque[block+1]|=mask>>(32u-shift);
       }
+    }
+    if(!fce_capture_frame) continue;
+    for(int x=0;x<8;x++) {
+      unsigned px=(unsigned)(start+x);
+      if(px>=SCR_W) continue;
+      byte color=pattern(l,h,7-x);
+      if(color) draw((int)px,ppu.scanline+1,ppu_ram_read((word)(palette_address+color)));
     }
   }
 }
@@ -192,6 +195,9 @@ void ppu_draw_sprite_scanline() {
       // break;
     }
 
+    if(!fce_capture_frame && (n!=0 || ppu_sprite_hit_occured || !ppu_shows_background()))
+      continue;
+
     bool vflip = PPU_SPRRAM[n + 2] & 0x80;
     bool hflip = PPU_SPRRAM[n + 2] & 0x40;
 
@@ -209,18 +215,10 @@ void ppu_draw_sprite_scanline() {
       // Color 0 is transparent
       if (color != 0) {
         int screen_x = sprite_x + x;
-        int idx = ppu_ram_read(palette_address + color);
-
-        // FIXME: we do not distinguish bbg and fg here to improve performance
-        if (PPU_SPRRAM[n + 2] & 0x20) {
-          draw(screen_x, sprite_y + y_in_tile + 1, idx); // bbg
-        }
-        else {
-          draw(screen_x, sprite_y + y_in_tile + 1, idx); // fg
-        }
-
-        // Checking sprite 0 hit
-        if (ppu_shows_background() && !ppu_sprite_hit_occured && n == 0 && screen_x<255 && ppu_screen_background[ppu.scanline][screen_x]!=0) {
+        if(fce_capture_frame)
+          draw(screen_x,sprite_y+y_in_tile+1,ppu_ram_read((word)(palette_address+color)));
+        if(ppu_shows_background() && !ppu_sprite_hit_occured && n==0 && screen_x<255 &&
+           (background_opaque[screen_x>>5]&(1u<<(screen_x&31)))) {
           ppu_set_sprite_0_hit(true);
           ppu_sprite_hit_occured = true;
         }
@@ -235,84 +233,55 @@ void ppu_run(int cycles) {
   while (cycles-- > 0) { ppu_cycle(); }
 }
 
-static uint32_t background_time, sprite_time, cpu_time;
-#ifdef PROFILE
-#ifdef HAS_US_TIMER
-# define TIMER_UNIT "us"
-# define time_read(x) read_us(&x)
-# define time_diff(t1, t0) us_timediff(&t1, &t0)
-# define TIME_TYPE amtime
-#else
-# define TIMER_UNIT "ms"
-# define time_read(x) x = uptime()
-# define time_diff(t1, t0) (t1 - t0)
-# define TIME_TYPE uint32_t
-#endif
-#else
-# define time_read(x)
-# define time_diff(t1, t0) 0
-#endif
-
 void ppu_cycle() {
-#ifdef PROFILE
-  TIME_TYPE t0, t1, t2, t3, t4, t5;
-#endif
-
+  /* Time the interpreter and scanline work separately from frame presentation. */
+  uint32_t begin = mario_host->time_us();
   if (!ppu.ready && cpu_clock() > 29658)
     ppu.ready = true;
 
-  time_read(t0);
+  uint32_t cpu_begin = mario_host->time_us();
   cpu_run(256);
-  time_read(t1);
+  uint32_t cpu_us = mario_host->time_us() - cpu_begin;
 
   ppu.scanline++;
 
-  if (ppu.scanline>=0 && ppu.scanline<SCR_H)
-    memset(ppu_screen_background[ppu.scanline],0,256);
-  if (ppu.scanline < SCR_H && ppu_shows_background()) {
-    ppu_draw_background_scanline(false);
-    ppu_draw_background_scanline(true);
+  if(ppu.scanline>=0 && ppu.scanline<SCR_H && ppu_shows_background()) {
+    /* Preserve sprite-zero hit on frames that are not sent to the screen. */
+    bool track_hit=!ppu_sprite_hit_occured;
+    if(track_hit) for(unsigned i=0;i<8;i++) background_opaque[i]=0;
+    if(fce_capture_frame || track_hit) {
+      ppu_draw_background_scanline(false,track_hit);
+      ppu_draw_background_scanline(true,track_hit);
+    }
   }
 
-  time_read(t2);
+  cpu_begin = mario_host->time_us();
   cpu_run(85 - 16);
-  time_read(t3);
+  cpu_us += mario_host->time_us() - cpu_begin;
 
   if (ppu.scanline < SCR_H && ppu_shows_sprites()) {
     ppu_draw_sprite_scanline();
   }
 
-  time_read(t4);
+  cpu_begin = mario_host->time_us();
   cpu_run(16);
-  time_read(t5);
+  cpu_us += mario_host->time_us() - cpu_begin;
 
-  cpu_time += time_diff(t1, t0) + time_diff(t3, t2) + time_diff(t5, t4);
-  background_time += time_diff(t2, t1);
-  sprite_time += time_diff(t4, t3);
-
+  bool frame_complete = ppu.scanline == 262;
   if (ppu.scanline == 241) {
     ppu_set_in_vblank(true);
     ppu_set_sprite_0_hit(false);
     cpu_interrupt();
   }
-  else if (ppu.scanline == 262) {
+  else if (frame_complete) {
     ppu.scanline = -1;
     ppu_sprite_hit_occured = false;
     ppu_set_in_vblank(false);
-
-    time_read(t0);
-    fce_update_screen();
-    time_read(t1);
-
-#ifdef PROFILE
-    uint32_t total = cpu_time + background_time + sprite_time + time_diff(t1, t0);
-    printf("Time: cpu + bg + spr + scr = (%d + %d + %d + %d)\t= %d %s\n",
-        cpu_time, background_time, sprite_time, time_diff(t1, t0), total, TIMER_UNIT);
-#endif
-    cpu_time = 0;
-    background_time = 0;
-    sprite_time = 0;
   }
+
+  ppu_cpu_us += cpu_us;
+  ppu_work_us += (uint32_t)(mario_host->time_us() - begin) - cpu_us;
+  if (frame_complete) fce_update_screen();
 }
 
 void ppu_copy(word address, byte *source, int length) {

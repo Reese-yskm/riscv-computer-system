@@ -9,6 +9,13 @@ static unsigned int state, parameter, count;
 static int ignore_lf;
 static uint32_t last_byte;
 void serial_keys_reset(void) { state=parameter=count=0; ignore_lf=0; }
+int serial_key_poll(uint32_t now)
+{
+    if(!state || now-last_byte<=100000u) return 0;
+    int event=state==1u?27:0;
+    state=0;
+    return event;
+}
 int serial_key_event(uint8_t byte, uint32_t now)
 {
     if(state && (uint32_t)(now-last_byte)>100000u) state=0;

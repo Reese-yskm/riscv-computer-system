@@ -34,6 +34,7 @@ bool ppu_generates_nmi();
 
 void ppu_set_mirroring(byte mirroring);
 
+extern uint32_t ppu_cpu_us, ppu_work_us;
 void ppu_cycle();
 void ppu_copy(word address, byte *source, int length);
 void ppu_sprram_write(byte data);

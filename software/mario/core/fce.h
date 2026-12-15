@@ -8,6 +8,7 @@
 #define SCR_H       240
 #define FRAME_SKIP    1
 
+extern bool fce_capture_frame;
 void fce_update_screen();
 int fce_load_rom(char *rom);
 void fce_init();

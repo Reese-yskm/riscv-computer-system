@@ -28,7 +28,7 @@ static int show(const uint8_t *p,const uint8_t *old,const uint16_t *palette) {
  unsigned seen[64]={0},colors=0;
  for(unsigned i=0;i<256*240;i++) {assert(p[i]<64);seen[p[i]]=1;hash=(hash^p[i])*1099511628211ull;}
  for(unsigned i=0;i<64;i++) colors+=seen[i];
- if(mario_frames==90) {title_hash=hash;assert(colors>5);}
+ if(mario_frames==92) {title_hash=hash;assert(colors>5);}
  if(mario_frames==500) {
   game_hash=hash;assert(colors>5);
   FILE *f=fopen("build/mario-game.ppm","wb");assert(f);
@@ -41,10 +41,12 @@ static int show(const uint8_t *p,const uint8_t *old,const uint16_t *palette) {
  }
  shown++;return 1;
 }
-int main(void) {
- mario_api api={MARIO_ABI,stamp,key,show,output,0,600,2};
+int main(int argc,char **argv) {
+ unsigned interval=argc>1?(unsigned)atoi(argv[1]):2u;
+ assert(interval==1 || interval==2 || interval==4);
+ mario_api api={MARIO_ABI,stamp,key,show,output,0,600,interval};
  assert(mario_main(&api)==0);
- assert(mario_frames==600 && shown==300 && event_index==6);
+ assert(mario_frames==600 && shown==600u/interval && event_index==6);
  assert(title_hash && game_hash && title_hash!=game_hash);
  puts("Mario core smoke PASS: title, Start, gameplay, held movement and jump.");
 }

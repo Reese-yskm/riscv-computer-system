@@ -10,9 +10,20 @@ extern PPU_STATE ppu;
 extern const mario_api *mario_host;
 extern int mario_exit;
 extern unsigned mario_frames,mario_draws;
-static uint8_t canvas[SCR_W*SCR_H],previous[2][SCR_W*SCR_H];
+/* Cleared on first use; avoid clearing these buffers during DDR app entry. */
+static uint32_t canvas_words[SCR_W*SCR_H/4] __attribute__((section(".frame_work")));
+#define canvas ((uint8_t *)canvas_words)
+static uint8_t previous[2][SCR_W*SCR_H] __attribute__((section(".frame_work")));
+static bool slot_initialized[2];
+bool fce_capture_frame;
 static uint16_t rgb[64];
 static unsigned front;
+static uint32_t present_us;
+static void clear_canvas(uint32_t color) {
+  uint32_t packed=color*0x01010101u;
+  for(unsigned i=0;i<sizeof(canvas_words)/sizeof(canvas_words[0]);i++)
+    canvas_words[i]=packed;
+}
 void draw(int x,int y,int idx) {
     if((unsigned)x<SCR_W && (unsigned)y<SCR_H)
         canvas[y*SCR_W+x]=(uint8_t)(idx&63);
@@ -88,9 +99,11 @@ void fce_init() {
 void fce_run(void) {
   for(unsigned i=0;i<64;i++)
     rgb[i]=(uint16_t)(((palette[i]>>12)&0xf00)|((palette[i]>>8)&0xf0)|((palette[i]>>4)&15));
-  memset(previous,255,sizeof(previous));
-  memset(canvas,0,sizeof(canvas));
+  slot_initialized[0]=slot_initialized[1]=false;
+  clear_canvas(0);
+  fce_capture_frame=true;
   front=0;mario_frames=mario_draws=0;
+  ppu_cpu_us=ppu_work_us=present_us=0;
   uint32_t epoch=mario_host->time_us();
   while(!mario_exit) {
     psg_detect_key();
@@ -106,15 +119,28 @@ void fce_run(void) {
   }
   uint32_t elapsed=mario_host->time_us()-epoch;
   printf("Mario: %u simulated, %u displayed, %u ms\n",mario_frames,mario_draws,elapsed/1000u);
+  printf("Mario timing (total ms): 6502=%u PPU=%u screen=%u\n",
+         ppu_cpu_us/1000u,ppu_work_us/1000u,present_us/1000u);
 }
 void fce_update_screen(void) {
   unsigned interval=mario_host->present_interval;
   if(!interval) interval=2;
-  if(mario_frames%interval==0) {
-    if(!mario_host->present(canvas,previous[front],rgb)) mario_exit=-3;
-    memcpy(previous[front],canvas,sizeof(canvas));
+  if(fce_capture_frame) {
+    const uint8_t *last=slot_initialized[front]?previous[front]:NULL;
+    uint32_t begin=mario_host->time_us();
+    int presented=mario_host->present(canvas,last,rgb);
+    if(!presented) {
+      present_us+=mario_host->time_us()-begin;
+      mario_exit=-3;
+      return;
+    }
+    for(unsigned i=0;i<SCR_W*SCR_H;i++)
+      if(!last || previous[front][i]!=canvas[i]) previous[front][i]=canvas[i];
+    slot_initialized[front]=true;
     front^=1;mario_draws++;
+    present_us+=mario_host->time_us()-begin;
   }
   mario_frames++;
-  memset(canvas,ppu_ram_read(0x3f00)&63,sizeof(canvas));
+  fce_capture_frame=(mario_frames%interval)==0;
+  if(fce_capture_frame) clear_canvas(ppu_ram_read(0x3f00)&63u);
 }

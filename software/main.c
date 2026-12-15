@@ -9,7 +9,7 @@
  * ============================================================ */
 int main(void)
 {
-    int uart_mode;
+    int uart_mode,begin_line=1;
 
     uart_init();
     /* 串口重启只复位 CPU，DDR 显示可能保留上一应用的状态。
@@ -24,11 +24,18 @@ int main(void)
     putstr("Type ls or ls -l; Ctrl+L clears the screen.\n");
     putstr("SW15: 0=keyboard, 1=UART; serial 115200 8O1\n");
     putstr(uart_mode ? "Input: UART\n" : "Input: keyboard\n");
-    putstr("BTND: replay MyOS opening (JTAG pack)\n");
-    line_editor_begin();
+    putstr("Esc: desktop; BTND: replay MyOS opening\n");
 
     for (;;) {
         boot_button_poll();
+        if(desktop_take_new_terminal()) {
+            uart_mode=console_uart_selected();
+            uart_clear_errors(uart_get_errors());
+            console_clear();
+            line_editor_reset_history();
+            begin_line=1;
+        }
+        if(begin_line) { line_editor_begin();begin_line=0; }
         uint8_t serial_byte=0;
         int serial_valid=uart_try_get(&serial_byte);
         int keyboard_event=get_key_event();
@@ -60,12 +67,16 @@ int main(void)
         }
 
         if(uart_mode) {
-            if(!serial_valid) continue;
-            event=serial_key_event(serial_byte,*(volatile uint32_t *)TIMER_LOW_ADDR);
+            uint32_t now=*(volatile uint32_t *)TIMER_LOW_ADDR;
+            event=serial_valid?serial_key_event(serial_byte,now):serial_key_poll(now);
         } else event=keyboard_event;
-        if(line_editor_feed(event)) {
+        if(event==27) {
+            putch('\n');
+            desktop_show();
+            begin_line=1;
+        } else if(line_editor_feed(event)) {
             shell_execute(line_editor_text());
-            line_editor_begin();
+            begin_line=1;
         }
     }
 }

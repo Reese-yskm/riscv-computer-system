@@ -4,7 +4,10 @@
    HEAD is CPU-consumer pointer; TAIL is hardware-producer pointer.
    Each scan-code slot is 4 bytes at KEYBOARD_BASE+0x100. */
 static int shift_down, caps_lock, break_prefix, extended_prefix;
-static unsigned ctrl_down;
+static unsigned ctrl_down, enter_down, enter_ignored;
+
+/* Consume repeats from the Enter press that opened the terminal. */
+void keyboard_consume_enter(void) { enter_ignored|=enter_down; }
 
 static char translate(unsigned int c, int sh)
 {
@@ -28,7 +31,7 @@ static char translate(unsigned int c, int sh)
     case 0x3d:return sh?'&':'7'; case 0x3e:return sh?'*':'8';
     case 0x46:return sh?'(':'9'; case 0x45:return sh?')':'0';
     case 0x76:return '\x1b';
-    case 0x0d:return '\t'; case 0x29:return ' '; case 0x5a:return '\n'; case 0x66:return '\b';
+    case 0x0d:return '\t'; case 0x29:return ' '; case 0x66:return '\b';
     case 0x4e:return sh?'_':'-'; case 0x55:return sh?'+':'=';
     case 0x54:return sh?'{':'['; case 0x5b:return sh?'}':']';
     case 0x5d:return sh?'|':'\\'; case 0x4c:return sh?':':';';
@@ -49,6 +52,14 @@ int get_key_event(void)
 
     if (code==0xe0u) { extended_prefix=1; return 0; }
     if (code==0xf0u) { break_prefix=1; return 0; }
+    if (code==0x5au) {
+        unsigned enter=extended_prefix?2u:1u;
+        int released=break_prefix;
+        break_prefix=extended_prefix=0;
+        if(released) { enter_down&=~enter;enter_ignored&=~enter;return 0; }
+        enter_down|=enter;
+        return enter_ignored&enter?0:'\n';
+    }
     if (code==0x14u) {
         unsigned side=extended_prefix?2u:1u;
         if (break_prefix) ctrl_down&=~side; else ctrl_down|=side;
@@ -89,5 +100,5 @@ char get_key(void)
  * Caps Lock 保留终端之前的逻辑状态，避免陈旧断码影响下一条命令。 */
 void keyboard_reset_state(void)
 {
-    shift_down=0; ctrl_down=0; break_prefix=0; extended_prefix=0;
+    shift_down=0; ctrl_down=enter_down=enter_ignored=0; break_prefix=0; extended_prefix=0;
 }

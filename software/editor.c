@@ -4,7 +4,7 @@
  * 命令行编辑：127 字符、8 条历史，左右移动与中间插入/删除。
  * 上键保存当前草稿，下键回到底部恢复草稿及原光标位置。
  * Tab 只补全命令名；多项匹配先扩展公共前缀，否则显示候选。
- * 历史仅保存在 RAM，复位/重新下载后清空；不增加新 shell 命令。
+ * 历史仅保存在当前终端会话中。
  * ============================================================ */
 static char line[EDIT_LINE_SIZE], draft[EDIT_LINE_SIZE];
 static char history[EDIT_HISTORY_SIZE][EDIT_LINE_SIZE];
@@ -18,6 +18,10 @@ static unsigned int copy(char *dest, const char *src)
 }
 const char *line_editor_text(void) { return line; }
 unsigned int line_editor_cursor(void) { return position; }
+void line_editor_reset_history(void)
+{
+    used=draft_pos=0; draft[0]=0; selected=-1;
+}
 void line_editor_begin(void)
 {
     length=position=0; line[0]=0; selected=-1;

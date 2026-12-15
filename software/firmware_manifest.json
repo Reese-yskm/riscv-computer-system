@@ -1,56 +1,54 @@
 {
-  "built_at": "2026-12-15T17:43:47+08:00",
-  "target": "RV32IM / ILP32 / 50 MHz; fixed 3D maze and terminal shortcuts",
+  "built_at": "2026-12-15T18:54:54+08:00",
+  "target": "RV32IM / ILP32 / 50 MHz; desktop-first startup and fresh terminal sessions",
   "entry": "0x00000000",
-  "software_source_sha256": "4a0d8f630502b69c57a4af7f81604c36bbf86f24dfdecb267fa7ccb43e628779",
-  "elf_sha256": "9eac636796b575e2738abe5366a6f3fb7fe42e48e1cbddd11867c9d356970173",
+  "software_source_sha256": "43db204c4e6d73e8da038a8fc2a9478e434286150985bda8d81a3e3a2ea921eb",
+  "elf_sha256": "ad72d621bdf6aa1a3d7f5cf63cc1027911afd286f4d57fb786acae7a2c55aeec",
   "sections": {
     ".text": {
       "address": "0x00000000",
-      "bytes": 49704
+      "bytes": 56132
     },
     ".rodata": {
       "address": "0x00100000",
-      "bytes": 10220
+      "bytes": 10892
     },
     ".data": {
-      "address": "0x001027EC",
+      "address": "0x00102A8C",
       "bytes": 308
     },
     ".bss": {
-      "address": "0x00102920",
-      "bytes": 113588
+      "address": "0x00102BC0",
+      "bytes": 113612
     }
   },
-  "bss_end": "0x0011E4D4",
+  "bss_end": "0x0011E78C",
   "stack_bottom": "0x0011F000",
   "stack_top": "0x00120000",
-  "heap_space_before_stack_bytes": 2860,
+  "heap_space_before_stack_bytes": 2164,
   "images": [
     {
       "path": "system/system.srcs/sources_1/imports/instruction.mem",
       "word_count": 16384,
-      "word_data_sha256": "599755e0147b2e70c370386c825e748d038e2fc8e84438926b8fd79c243e7da0"
+      "word_data_sha256": "cd5444be95d545ea6a2448f06ccd0fb7905f2b761fcba0cd095a70301fd9c27c"
     },
     {
       "path": "system/system.srcs/sources_1/imports/terminal_data.mem",
       "word_count": 32768,
-      "word_data_sha256": "aa9c1d1e2c8f6ebbbba57f1d8065ac169145f155d1cda93b4f6ea5731845a622"
+      "word_data_sha256": "fd289c6adf78d9ef7507140a38d4ebc81fe9b38f4141c2931c82ef4d822727f0"
     }
   ],
   "bitstream_updated": false,
   "hardware_synthesized": false,
   "hardware_tested_on_board": false,
-  "note": "The current MyOS_3D bitstream is compatible via UART firmware loading. Its embedded firmware predates this update.",
+  "note": "MEM includes desktop-first startup and Esc from terminal to desktop. The VGA font ROM requires a newly generated bitstream.",
   "host_tests": {
     "console_checks": 8354,
-    "am_checks": 2512,
-    "maze_maps": 600,
-    "uart_tests": 6,
-    "result": "PASS",
-    "editor_input_checks": 53283
+    "editor_input_checks": 53383,
+    "launcher_selection_transitions": 16,
+    "result": "PASS"
   },
-  "project_check": "RV32IM build and native regression passed. Hardware reused unchanged; on-board performance pending.",
+  "project_check": "Firmware build, paired MEM and font ROM checks passed. Board desktop flow and font rendering pending.",
   "published_bitstream": {
     "path": "bitstreams/system_top.bit",
     "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",

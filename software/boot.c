@@ -1,5 +1,7 @@
 #include "sys.h"
 #include "ddr_video.h"
+#include "am_apps.h"
+#include "launcher.h"
 
 /* ============================================================
  * 开场资源由 JTAG 预装，数据包 0x80000000 起，索引和声音走不可缓存区。
@@ -9,24 +11,38 @@
 static volatile uint32_t *const video=(volatile uint32_t *)DDR_VIDEO_BASE;
 static const volatile uint32_t *const index_page=(volatile uint32_t *)0x87f00000u;
 static const volatile uint32_t *const pcm=(volatile uint32_t *)0x87c00000u;
-enum { MODE=0, STATUS=5, SLOT=10, COMMIT=11, FRONT=13, SEQ=14,
+enum { MODE=0, STATUS=5, SLOT=10, FRONT=13, SEQ=14,
        START=17, SOUND=18, CONTROL=19, PLAYED=20 };
 enum { INTRO=60, FRAMES=450, SAMPLES=1323000, STEP=2940 };
 static unsigned cursor;
-static int feeding,leave;
+static int feeding,leave,playing;
+static int started,new_terminal;
 static uint32_t now(void) { return *(volatile uint32_t *)TIMER_LOW_ADDR; }
+
+static int input(void)
+{
+    int key=get_key_event();
+    uint8_t byte;
+    int serial=uart_try_get(&byte);
+    if(!console_uart_selected()) return key;
+    uint32_t stamp=now();
+    return serial?serial_key_event(byte,stamp):serial_key_poll(stamp);
+}
+
+/* Consume the triggering make/break or UART CRLF before handing off. */
+static void discard_input(void)
+{
+    uint32_t start=now();
+    while(now()-start<30000u) { (void)get_key_event();uart_discard_rx(); }
+    serial_keys_reset();
+}
 
 static void pump(void)
 {
     /* 一次只填少量样本，避免按键、换页和超时处理被长循环阻塞。 */
-    if(feeding) for(unsigned i=0;i<16u && !(video[START]&4u);++i) {
+    if(feeding) for(unsigned i=0;i<16u && cursor<SAMPLES/2u && !(video[START]&4u);++i)
         video[SOUND]=pcm[cursor++];
-        if(cursor==SAMPLES/2u) cursor=0;
-    }
-    uint8_t c;
-    int key=get_key_event();
-    int uart=uart_try_get(&c);
-    if(console_uart_selected()?uart:key) leave=1;
+    if(playing && input()) leave=1;
 }
 
 static int play_frame(unsigned i,unsigned slot)
@@ -47,6 +63,7 @@ static int commit(unsigned slot,int enable)
 {
     uint32_t begin=now(),seq=video[SEQ];
     if(video[STATUS]&2u) return 0;
+    __asm__ volatile("fence rw,rw" ::: "memory");
     video[SLOT]=slot;
     video[MODE]=enable?1u:0u;
     while(video[SEQ]==seq || (video[STATUS]&6u)!=(enable?4u:0u)) {
@@ -56,75 +73,165 @@ static int commit(unsigned slot,int enable)
     return video[FRONT]==slot;
 }
 
-static int replay(void)
+static int replay(int opening)
 {
-    uint32_t epoch=0,cycle=0;
-    for(unsigned n=0;!leave;n++) {
-        unsigned slot=n&1u;
-        unsigned i=n<INTRO?n:INTRO+(n-INTRO)%FRAMES;
+    uint32_t epoch=0;
+    unsigned first=opening?0u:INTRO;
+    unsigned slot=(video[STATUS]&4u)?video[FRONT]^1u:0u;
+    for(unsigned i=first;i<INTRO+FRAMES && !leave;++i,slot^=1u) {
         if(!play_frame(i,slot)) return 0;
-        if(i==INTRO && !feeding) {
+        if(i==INTRO && !leave) {
             feeding=1;cursor=0;
             for(unsigned k=0;k<32;k++) pump();
         }
         uint32_t begin=now();
-        if(n && n<=INTRO) {
-            while(!leave && now()-epoch<n*1000000u/15u) pump();
-        } else if(n>INTRO) {
-            /* 以实际播放的样本数为准。循环时只移动基准，不重启音频。 */
-            if(i==INTRO) cycle+=SAMPLES;
-            while(!leave && (int32_t)(video[PLAYED]-cycle-(i-INTRO)*STEP)<0) {
+        if(opening && i && i<=INTRO) {
+            while(!leave && now()-epoch<i*1000000u/15u) pump();
+        } else if(i>INTRO) {
+            while(!leave && video[PLAYED]<(i-INTRO)*STEP) {
                 pump();
                 if(now()-begin>500000u) return 0;
             }
         }
         if(leave) break;
         if(!commit(slot,1)) return 0;
-        if(!n) epoch=now();
-        if(n==INTRO) video[CONTROL]=1;
+        if(i==first) epoch=now();
+        if(i==INTRO) video[CONTROL]=1;
         pump();
+    }
+    /* Let the final frame and its audio finish before opening the menu. */
+    uint32_t begin=now();
+    while(!leave && video[PLAYED]<SAMPLES) {
+        pump();
+        if(now()-begin>500000u) return 0;
     }
     return 1;
 }
 
-void boot_show(void)
+static int stop_display(void)
+{
+    if(video[STATUS]&2u) return 0;
+    return !(video[STATUS]&4u) || commit(video[FRONT],0);
+}
+
+static int menu(unsigned *selected)
+{
+    int shown[2]={-1,-1};
+    unsigned slot=(video[STATUS]&4u)?video[FRONT]^1u:0u;
+    /* The first wallpaper frame is independently encoded. Use it in both
+     * slots so changing selection never alternates between nearby frames. */
+    if(!play_frame(INTRO,slot)) return -1;
+    launcher_draw(slot,*selected,-1);
+    shown[slot]=(int)*selected;
+    if(!commit(slot,1)) return -1;
+    slot^=1u;
+
+    for(;;) {
+        int key=input();
+        if(key==27 || key=='q' || key=='Q') return LAUNCH_COUNT;
+        if(key=='\n') return (int)*selected;
+        if(key!=KEY_LEFT && key!=KEY_RIGHT) continue;
+        if(key==KEY_RIGHT) *selected=(*selected+1u)%LAUNCH_COUNT;
+        else *selected=(*selected+LAUNCH_COUNT-1u)%LAUNCH_COUNT;
+        if(shown[slot]<0 && !play_frame(INTRO,slot)) return -1;
+        launcher_draw(slot,*selected,shown[slot]);
+        shown[slot]=(int)*selected;
+        if(!commit(slot,1)) return -1;
+        slot^=1u;
+    }
+}
+
+static void launcher_about(void)
+{
+    console_app_save();
+    console_clear();
+    show_about();
+    putstr("\nPress any key to return to the launcher.\n");
+    while(!input()) { }
+    console_app_restore();
+}
+
+static int pack_ready(void)
+{
+    return index_page[0]==0x31534f4du && index_page[1] && index_page[1]<=0x07000000u &&
+        index_page[2]==INTRO && index_page[3]==FRAMES && index_page[4]==SAMPLES &&
+        index_page[5]==15u && index_page[6]==44100u && index_page[7]==1u;
+}
+
+static void show_scene(int opening)
 {
     if((video[STATUS]&7u)!=1u) { putstr("Boot: DDR not ready or display busy.\n");return; }
-    if(index_page[0]!=0x31534f4du || !index_page[1] || index_page[1]>0x07000000u ||
-       index_page[2]!=INTRO || index_page[3]!=FRAMES || index_page[4]!=SAMPLES ||
-       index_page[5]!=15u || index_page[6]!=44100u || index_page[7]!=1u) {
-        putstr("Boot: load the MyOS pack via JTAG first.\n");return;
-    }
+    if(!pack_ready()) { putstr("Boot: load the MyOS pack via JTAG first.\n");return; }
+    started=1;
     uint32_t save0=video[4],save1=video[8],saved=video[SLOT];
     video[4]=DDR_VIDEO_DEFAULT_FB;
     video[8]=DDR_VIDEO_DEFAULT_FB+DDR_VIDEO_SLOT_BYTES;
-    video[CONTROL]=0;
-    feeding=leave=0;
-    uart_discard_rx();serial_keys_reset();
-    int ok=replay();
-    uint32_t sound_error=video[START]&16u;
-    feeding=0;video[CONTROL]=0;
-    if((video[STATUS]&6u) && !commit(video[FRONT],0)) ok=0;
+    unsigned selected=LAUNCH_TERMINAL;
+    int choice=-1, sound_error=0, ok=1;
+    discard_input();
+    while(ok) {
+        if(opening>=0) {
+            playing=1;feeding=leave=0;
+            video[CONTROL]=0;
+            ok=replay(opening);
+            sound_error|=(video[START]&16u)!=0u;
+            video[CONTROL]=0;
+            playing=feeding=0;
+            discard_input();
+        }
+        opening=0;
+
+        while(ok) {
+            video[4]=DDR_VIDEO_DEFAULT_FB;
+            video[8]=DDR_VIDEO_DEFAULT_FB+DDR_VIDEO_SLOT_BYTES;
+            choice=menu(&selected);
+            if(choice==LAUNCH_TERMINAL) keyboard_consume_enter();
+            discard_input();
+            if(choice==LAUNCH_COUNT) break;
+            ok=stop_display() && choice>=0;
+            if(!ok || choice==LAUNCH_TERMINAL) goto restore;
+            if(choice==LAUNCH_MAZE) maze_run();
+            else if(choice==LAUNCH_TYPING) am_launch_typing();
+            else launcher_about();
+            ok=(video[STATUS]&7u)==1u;
+            discard_input();
+        }
+    }
+
+restore:
+    if(!stop_display()) ok=0;
     if(!(video[STATUS]&2u)) {
         video[4]=save0;video[8]=save1;video[SLOT]=saved;
     }
-    /* 清除同次按键的释放码以及串口 CR/LF、方向键尾字节。 */
-    uint32_t t=now();
-    while(now()-t<30000u) pump();
-    serial_keys_reset();uart_discard_rx();
     if(!ok) putstr("Boot: DMA or frame timeout.\n");
     if(sound_error) putstr("Boot: audio underrun.\n");
+    if(ok && choice==LAUNCH_TERMINAL) new_terminal=1;
 }
 
-/* 按下 BTND 直接重播。原字符显存、编辑行和历史记录保持不变。 */
+void boot_show(void) { show_scene(1); }
+void desktop_show(void) { show_scene(-1); }
+
+int desktop_take_new_terminal(void)
+{
+    int pending=new_terminal;
+    new_terminal=0;
+    return pending;
+}
+
+/* The JTAG loader publishes the pack signature after the resources are ready. */
 void boot_button_poll(void)
 {
     static unsigned previous,latched;
-    static uint32_t changed;
+    static uint32_t changed,checked;
+    uint32_t stamp=now();
     unsigned down=video[START]&32u;
-    if(down!=previous) { previous=down;changed=now(); }
-    if(latched!=down && now()-changed>=20000u) {
+    if(down!=previous) { previous=down;changed=stamp; }
+    if(latched!=down && stamp-changed>=20000u) {
         latched=down;
-        if(down) boot_show();
+        if(down) { boot_show();return; }
+    }
+    if(!started && stamp-checked>=100000u) {
+        checked=stamp;
+        if((video[STATUS]&7u)==1u && pack_ready()) boot_show();
     }
 }

@@ -133,6 +133,12 @@ int main(void)
     check(!serial_key_event(27,14)); check(!serial_key_event('[',15));
     check(!serial_key_event('H',16)); /* Home not implemented. */
     check(!serial_key_event(27,20)); check(serial_key_event('e',200000)=='e');
+    check(!serial_key_event(27,300000)); check(!serial_key_poll(350000));
+    check(serial_key_poll(400001)==27); check(!serial_key_poll(500000));
+    check(!serial_key_event(27,500001)); check(!serial_key_event('[',500002));
+    check(!serial_key_poll(700000));
+    check(!serial_key_event(27,700001)); check(!serial_key_event('[',700002));
+    check(serial_key_event('C',700003)==KEY_RIGHT); check(!serial_key_poll(900000));
     check(!scan(0xe0)); check(scan(0x6b)==KEY_LEFT);
     check(!scan(0xe0)); check(!scan(0xf0)); check(!scan(0x6b));
     check(!scan(0xe0)); check(scan(0x71)==KEY_DELETE);
@@ -141,6 +147,22 @@ int main(void)
     check(!scan(0xf0)); check(!scan(0x14)); check(scan(0x4b)=='l');
     check(!scan(0xe0)); check(!scan(0x14)); check(scan(0x4b)==KEY_CLEAR);
     keyboard_reset_state(); check(scan(0x4b)=='l');
+    /* A new desktop terminal discards the previous line, screen and history. */
+    typed("echo previous"); check(line_editor_feed('\n')); line_editor_begin();
+    typed("old draft");
+    console_clear(); line_editor_reset_history(); line_editor_begin();
+    line_editor_feed(KEY_UP); expect_edit("",0);
+    check(*(volatile char *)(uintptr_t)(VGA_START+128u)==' ');
+    typed("hello"); check(line_editor_feed('\n')); line_editor_begin();
+    line_editor_feed(KEY_UP); expect_edit("hello",5);
+
+    check(scan(0x5a)=='\n'); keyboard_consume_enter();
+    check(!scan(0x5a)); check(!scan(0xf0)); check(!scan(0x5a));
+    check(scan(0x5a)=='\n'); check(!scan(0xf0)); check(!scan(0x5a));
+    check(!scan(0xe0)); check(scan(0x5a)=='\n'); keyboard_consume_enter();
+    check(!scan(0xe0)); check(!scan(0x5a));
+    check(!scan(0xe0)); check(!scan(0xf0)); check(!scan(0x5a));
+    check(!scan(0xe0)); check(scan(0x5a)=='\n');
     printf("Editor/input host tests: %u checks, PASS\n",checks);
     return 0;
 }
