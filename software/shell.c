@@ -35,6 +35,7 @@ static void cmd_type(const char *args);
 static void cmd_bench(const char *args);
 static void cmd_amtest(const char *args);
 static void cmd_eval(const char *args);
+static void cmd_mario(const char *args);
 
 static const command_entry commands[] = {
     {"ls", "ls", "List built-in commands (not files).",
@@ -61,6 +62,8 @@ static const command_entry commands[] = {
      "bench 10000", "PASS/FAIL, time, throughput and course reference score.", cmd_bench},
     {"amtest", "amtest", "Show AM platform and device capabilities.",
      "amtest", "TRM/IOE, GPU, input and timer configuration.", cmd_amtest},
+    {"mario", "mario [1|2|4]", "NES Super Mario Bros.; JTAG module required.",
+     "mario", "Arrows/WASD, J jump, K run, Enter start, Esc/Q exit.", cmd_mario},
     {"about", "about", "Show MyOS and live board information.",
      "about", "CPU, DDR, display and uptime.", cmd_about},
     {"boot", "boot", "Replay the MyOS opening and wallpaper.",
@@ -168,6 +171,17 @@ static void cmd_uart(const char *args)
     putstr("UART: 115200 8O1, polling, no flow control\nRX queued: ");
     print_uint32(levels & 0x7fu);
     putstr(", TX queued: "); print_uint32((levels>>8)&0x7fu); putch('\n');
+}
+static void cmd_mario(const char *args)
+{
+    unsigned interval=2;
+    if(*args) {
+        if(name_matches(args,"1")) interval=1;
+        else if(name_matches(args,"2")) interval=2;
+        else if(name_matches(args,"4")) interval=4;
+        else { no_arguments("invalid","mario [1|2|4]"); return; }
+    }
+    mario_run(interval);
 }
 static void cmd_about(const char *args)
 {

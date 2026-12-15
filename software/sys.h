@@ -86,6 +86,7 @@ int get_key_event(void);
 void keyboard_reset_state(void);
 char get_key(void);
 void maze_run(void);
+void mario_run(unsigned interval);
 void show_about(void);
 void boot_show(void);
 void boot_button_poll(void);

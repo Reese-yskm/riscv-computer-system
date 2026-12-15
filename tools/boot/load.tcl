@@ -27,7 +27,8 @@ proc ::myos::transaction {address bytes} {
     } else {
         lappend args -type READ -len 1
     }
-    set txn [create_hw_axi_txn $name $master {*}$args]
+    # A cancelled source can leave this name behind. Reuse it on retry.
+    set txn [create_hw_axi_txn -force $name $master {*}$args]
     set result ""
     set code [catch {
         run_hw_axi $txn
@@ -78,7 +79,7 @@ proc ::myos::load {} {
     if {[string length $index]!=4096 || [lindex $fields 0]!=0x31534f4d ||
         [lrange $fields 2 7] ne {60 450 1323000 15 44100 1} ||
         [file size [file join $root frames.bin]]!=[lindex $fields 1] ||
-        [lindex $fields 1]>0x7000000 || [file size [file join $root pcm.bin]]!=2646016} {
+        [lindex $fields 1]>0x6000000 || [file size [file join $root pcm.bin]]!=2646016} {
         error "Invalid MyOS pack"
     }
     set start [clock seconds]
@@ -104,4 +105,4 @@ proc ::myos::load {} {
     check 0x87f00000 $index
     puts "MyOS ready in [expr {[clock seconds]-$start}] s. Press BTND or type boot."
 }
-::myos::load
+if {![info exists ::myos::library_only] || !$::myos::library_only} {::myos::load}

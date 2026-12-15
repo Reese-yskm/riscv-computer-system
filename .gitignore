@@ -45,3 +45,5 @@ Thumbs.db
 !/tools/boot/pack/index.bin
 !/tools/boot/MyOS_showcase.bit
 !/tools/boot/MyOS_showcase.ltx
+
+/software/mario/build/

@@ -130,7 +130,7 @@ def main():
         movie=encode(out,video(args.mp4),args.threshold)
         length=out.tell()
         print("Video frames",len(movie),"Total bytes",length)
-        if length>112*1024**2: raise ValueError("Frames exceed DDR budget")
+        if length>96*1024**2: raise ValueError("Frames exceed DDR budget")
     pcm=subprocess.check_output([imageio_ffmpeg.get_ffmpeg_exe(),'-v','error','-i',str(args.mp4),
             '-vn','-ac','1','-ar',str(RATE),'-f','s16le','-'])
     samples=RATE*len(movie)//FPS
