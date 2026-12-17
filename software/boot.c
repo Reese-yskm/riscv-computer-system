@@ -124,6 +124,8 @@ static int menu(unsigned *selected,int *console_saved)
     launcher_draw(slot,*selected,-1);
     shown[slot]=(int)*selected;
     if(!commit(slot,1)) return -1;
+    /* Stop NES only after the replacement desktop is already scanning. */
+    if(!mario_desktop_finish()) return -1;
     /* The character layer can be restored once the desktop is scanning. */
     if(*console_saved) { console_app_restore();*console_saved=0; }
     slot^=1u;
@@ -169,6 +171,7 @@ static void show_scene(int opening)
     video[8]=DDR_VIDEO_DEFAULT_FB+DDR_VIDEO_SLOT_BYTES;
     unsigned selected=LAUNCH_TERMINAL;
     int choice=-1, sound_error=0, ok=1, console_saved=0;
+    launcher_notice(0);
     discard_input();
     while(ok) {
         if(opening>=0) {
@@ -189,10 +192,19 @@ static void show_scene(int opening)
             if(choice==LAUNCH_TERMINAL) keyboard_consume_enter();
             discard_input();
             if(choice==LAUNCH_COUNT) break;
-            if(choice==LAUNCH_TYPING || choice==LAUNCH_ABOUT) {
+            if(choice==LAUNCH_TYPING || choice==LAUNCH_ABOUT || choice==LAUNCH_MARIO) {
                 console_app_save_and_hide();
                 console_saved=1;
             }
+            if(choice==LAUNCH_MARIO) {
+                int result=mario_run_desktop();
+                launcher_notice(result==1?0:result==0?"LOAD NES CARTRIDGE FIRST":"NES START FAILED");
+                discard_input();
+                continue;
+            }
+            launcher_notice(0);
+            /* Clear the hidden character layer before revealing a new terminal. */
+            if(choice==LAUNCH_TERMINAL) console_clear();
             ok=stop_display() && choice>=0;
             if(!ok || choice==LAUNCH_TERMINAL) goto restore;
             if(choice==LAUNCH_MAZE) maze_run();

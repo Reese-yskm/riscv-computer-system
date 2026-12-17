@@ -1,52 +1,52 @@
 {
-  "built_at": "2026-12-15T19:56:55+08:00",
+  "built_at": "2026-12-17T11:04:55+08:00",
   "target": "RV32IM / ILP32 / 50 MHz, with hardware NROM launcher",
   "entry": "0x00000000",
-  "software_source_sha256": "39233870b61ce3e635c668179ad4efb27cda3c75ce96af18199a031359248923",
-  "elf_sha256": "bd57664bdbfb204fd86a9fda9af682301607cb1fceaf13d2d40e079442ea5e56",
+  "software_source_sha256": "3c24f7e6b452a9fe0adb69d6fd1be9216ffe04ff616ee0f342dd1bba110f3695",
+  "elf_sha256": "5f0bb3d00dff42ff0ef2f57d80c7f7bcee59d782917e6691ee32e720c06a008a",
   "sections": {
     ".text": {
       "address": "0x00000000",
-      "bytes": 59224
+      "bytes": 60032
     },
     ".rodata": {
       "address": "0x00100000",
-      "bytes": 11508
+      "bytes": 11572
     },
     ".data": {
-      "address": "0x00102CF4",
+      "address": "0x00102D34",
       "bytes": 308
     },
     ".bss": {
-      "address": "0x00102E28",
-      "bytes": 113796
+      "address": "0x00102E68",
+      "bytes": 113804
     }
   },
-  "bss_end": "0x0011EAAC",
+  "bss_end": "0x0011EAF4",
   "stack_bottom": "0x0011F000",
   "stack_top": "0x00120000",
-  "heap_space_before_stack_bytes": 1364,
+  "heap_space_before_stack_bytes": 1292,
   "images": [
     {
       "path": "system/system.srcs/sources_1/imports/instruction.mem",
       "word_count": 16384,
-      "word_data_sha256": "2ac4da3ca97c455b6e988213b6548e8e7d851fe83d884317c8adbf4825653c90"
+      "word_data_sha256": "dbbfce7d8e918426b57a686efae020890ea96e61a059d9e1b86aca8917521040"
     },
     {
       "path": "system/system.srcs/sources_1/imports/terminal_data.mem",
       "word_count": 32768,
-      "word_data_sha256": "143c86bab81b7bb5a01957248b56195e2c1fc1165f6e53da02e848a2acfbdb52"
+      "word_data_sha256": "b1aee13e1803cf3f72c265337d7be6ff9d71ed2e21fce0c637b03aa9f398d02b"
     }
   ],
-  "bitstream_updated": true,
+  "bitstream_updated": false,
   "hardware_synthesized": true,
   "hardware_tested_on_board": false,
-  "note": "The paired firmware images are embedded in MyOS_NROM.bit. Hardware NROM operation on a physical board remains to be verified.",
+  "note": "Paired MEM adds direct desktop Mario entry and graphical handoff. Existing hardware NROM bitstream supports loading these MEM via UART.",
   "host_tests": {
     "console_checks": 8354,
     "result": "PASS"
   },
-  "project_check": "UTLZ-1 reproduced on the original design. Split framebuffer and dual-clock CHR BRAM passed XSim and Vivado 2020.2 route/timing (134/135 BRAM tiles, WNS +0.922 ns, WHS +0.021 ns, zero routing errors).",
+  "project_check": "RV32IM build, 8354 console checks, desktop NES lifecycle and repeated exit, missing/invalid cartridge cases, and all 25 five-item menu transitions with framebuffer guards passed. This software update awaits board validation. Mocked-MMIO desktop menu -> Mario -> desktop -> fresh terminal passed with framebuffer-before-NES-stop and hidden-character-clear ordering assertions.",
   "published_bitstream": {
     "path": "bitstreams/system_top.bit",
     "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",
@@ -77,7 +77,7 @@
     "block_ram_tiles_available": 135,
     "tested_on_board": false,
     "board_validation_note": "The team confirmed that hardware Mario loaded and ran on the board. The board test did not record the bitstream SHA-256, so this exact artifact was not independently identified.",
-    "firmware_matches_current_source": true
+    "firmware_matches_current_source": false
   },
   "previous_maze_av": {
     "path": "bitstreams/MyOS_Maze_AV.bit",

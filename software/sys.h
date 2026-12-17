@@ -92,6 +92,9 @@ void keyboard_consume_enter(void);
 char get_key(void);
 void maze_run(void);
 void mario_run(unsigned interval);
+int mario_run_desktop(void);
+/* Call after committing the desktop frame to retire the NES display. */
+int mario_desktop_finish(void);
 void show_about(void);
 void boot_show(void);
 void desktop_show(void);

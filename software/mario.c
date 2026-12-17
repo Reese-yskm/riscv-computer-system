@@ -79,25 +79,26 @@ static unsigned nes_button(int key)
     }
 }
 
-static int nes_try_run(void)
+static int nes_try_run(int desktop)
 {
     if(!(video[17]&256u)) return 0;
     const volatile uint8_t *rom=(const volatile uint8_t *)0x87e00000u;
     if(rom[0]!='N' || rom[1]!='E' || rom[2]!='S' || rom[3]!=26u) return 0;
     unsigned prg_units=rom[4], flags=rom[6];
     if((prg_units!=1u && prg_units!=2u) || rom[5]!=1u || (flags&0xfcu) || (rom[7]&0xfcu)) {
-        putstr("NES: expected an iNES Mapper 0 ROM with 16/32 KiB PRG and 8 KiB CHR.\n");
-        return 1;
+        if(!desktop) putstr("NES: expected an iNES Mapper 0 ROM with 16/32 KiB PRG and 8 KiB CHR.\n");
+        return desktop?-1:1;
     }
 
     unsigned config=((flags&1u)<<1)|((prg_units==2u)?4u:0u);
     video[NES_CONTROL]=0;
     uint32_t started=stamp();
     while(video[NES_STATUS]&3u) {
-        if(stamp()-started>250000u) { putstr("NES: hardware did not stop.\n");return 1; }
+        if(stamp()-started>250000u) { if(!desktop) putstr("NES: hardware did not stop.\n");return desktop?-1:1; }
     }
-    putstr("NES hardware: arrows/WASD move, J/Z/Space jump, K/X run, Enter starts, Esc/Q exits.\n");
-    console_app_save();am_platform_begin();
+    if(!desktop) putstr("NES hardware: arrows/WASD move, J/Z/Space jump, K/X run, Enter starts, Esc/Q exits.\n");
+    if(desktop) keyboard_reset_state();
+    else { console_app_save();am_platform_begin(); }
     video[NES_CONTROL]=config;
     unsigned prg_bytes=prg_units*16384u;
     for(unsigned n=0;n<prg_bytes;++n) video[NES_UPLOAD]=(n<<8)|rom[16u+n];
@@ -126,6 +127,12 @@ static int nes_try_run(void)
             timed_out=1;break;
         }
     }
+    if(desktop) {
+        /* Keep the game or the original desktop visible until menu commits. */
+        video[NES_PAD]=0;
+        keyboard_reset_state();
+        return timed_out?-1:1;
+    }
     video[NES_CONTROL]=0;
     started=stamp();
     while(video[NES_STATUS]&3u)
@@ -136,11 +143,26 @@ static int nes_try_run(void)
     return 1;
 }
 
+int mario_run_desktop(void)
+{
+    return nes_try_run(1);
+}
+
+int mario_desktop_finish(void)
+{
+    if(!(video[17]&256u)) return 1;
+    video[NES_CONTROL]=0;
+    uint32_t started=stamp();
+    while(video[NES_STATUS]&3u)
+        if(stamp()-started>250000u) return 0;
+    return 1;
+}
+
 void mario_run(unsigned interval)
 {
     const volatile uint32_t *head=(volatile uint32_t *)MARIO_HEADER;
     if((ddr_video_status()&7u)!=1u) {putstr("Mario: DDR unavailable or display busy.\n");return;}
-    if(nes_try_run()) return;
+    if(nes_try_run(0)) return;
     if(head[0]!=MARIO_ABI || head[1]<40976u || head[1]>0x100000u ||
        head[2]!=MARIO_IMAGE || head[3]!=MARIO_LIMIT) {
         putstr((video[17]&256u)?"NES: load a Mapper 0 cartridge via software/mario/load_nes.tcl.\n":

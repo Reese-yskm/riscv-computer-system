@@ -38,7 +38,7 @@ set ::myos_nes_rom {F:/path/to/your-cartridge.nes}
 source {F:/DigitalDesign/riscv-computer-system/software/mario/load_nes.tcl}
 ```
 
-支持 iNES 1.0 Mapper 0、16 KiB 或 32 KiB PRG、8 KiB CHR 的卡带。提示 `NROM cartridge ready` 后，从桌面选 Terminal，在 MyOS 终端输入 `mario`。串口出现 `NES hardware` 即进入硬件路径。SW15 拨下用 PS/2 键盘，方向键或 WASD 移动，J/Z/空格为 A，K/X 为 B，Enter 开始，Esc/Q 退出。串口控制为短按脉冲。APU 音频从 J8 以单声道输出，可接有线耳机或有源音箱。 [Nexys A7 官方手册](https://digilent.com/reference/_media/reference/programmable-logic/nexys-a7/nexys-a7_rm.pdf#page=30)
+支持 iNES 1.0 Mapper 0、16 KiB 或 32 KiB PRG、8 KiB CHR 的卡带。提示 `NROM cartridge ready` 后，在桌面选 **MARIO**，按 Enter 直接进入。Esc/Q 返回桌面，再打开 TERMINAL 会创建空白新会话。卡带缺失时桌面顶部显示 `LOAD NES CARTRIDGE FIRST`。也可以从终端输入 `mario`。串口出现 `NES hardware` 即进入硬件路径。SW15 拨下用 PS/2 键盘，方向键或 WASD 移动，J/Z/空格为 A，K/X 为 B，Enter 开始，Esc/Q 退出。串口控制为短按脉冲。APU 音频从 J8 以单声道输出，可接有线耳机或有源音箱。 [Nexys A7 官方手册](https://digilent.com/reference/_media/reference/programmable-logic/nexys-a7/nexys-a7_rm.pdf#page=30)
 
 卡带暂存于不缓存的 DDR 地址 `0x87e00000`，壁纸沿用原来的 DDR 地址。游戏硬件内部使用索引色双帧缓冲，输出 800×600，中央游戏画面为 512×480。断电或重新烧录后需重新加载卡带。旧位流仍可用原有软件模拟入口，软件版为静音。
 
@@ -47,3 +47,20 @@ source {F:/DigitalDesign/riscv-computer-system/software/mario/load_nes.tcl}
 [fpganes](https://github.com/strigeus/fpganes) 固定在提交 `bb36b11b7ade5aa32f90a1fa55039cc6a37cb50a`，GPL-2.0。核心文件及许可在 `system/system.srcs/sources_1/new/nes_core/`。本工程调整了 Vivado 的源码和时序兼容性，只保留通用 NROM 地址映射，并增加 MyOS 板级接入。
 
 自带 RTL 冒烟测试使用原创短程序，检查卡带加载、CPU 执行、手柄输入、双缓冲扫描输出、APU 样本和退出。实际验收时，进入关卡后试方向键和跳跃，听 J8 音频，再按 Esc 回终端并重新启动一次。
+
+## 桌面入口软件更新
+
+2026-12-17 已增加桌面 MARIO 入口。现有硬件 NROM 位流可使用串口加载新的两份 MEM。先关闭串口终端，把 SW14 从 0 拨到 1，在 PowerShell 执行下面的命令。
+
+```powershell
+Set-Location 'F:/DigitalDesign/riscv-computer-system/software'
+python uart_load.py COM6 --imem ../system/system.srcs/sources_1/imports/instruction.mem --dmem ../system/system.srcs/sources_1/imports/terminal_data.mem
+```
+
+下载完成后将 SW14 拨回 0，COM6 按实际端口替换。刚烧录或断电后，先在 Vivado Tcl Console 加载壁纸资源，再按前面的卡带命令加载本机镜像。
+
+```tcl
+source {F:/DigitalDesign/riscv-computer-system/tools/boot/load.tcl}
+```
+
+上板检查可按“桌面 MARIO → Esc 回桌面 → 再次进入 MARIO → Esc 回桌面 → TERMINAL”操作。观察两个方向的切换是否闪出终端，再确认终端只有新提示符，按 Enter 或上箭头不会带回旧命令。构建与主机回归已通过，实板结果待确认。

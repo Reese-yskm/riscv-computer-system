@@ -2,9 +2,11 @@
 #include "launcher.h"
 
 /* Keep the 16:9 wallpaper intact; the top and bottom bars use its letterbox. */
-enum { TILE_WIDTH=200, TILE_TOP=525, TILE_HEIGHT=56, FOOTER_TOP=581 };
+enum { TILE_WIDTH=160, TILE_TOP=525, TILE_HEIGHT=56, FOOTER_TOP=581 };
 enum { INK=0xfdb, MUTED=0xda9, GOLD=0xfd8, DARK=0x213, PLUM=0x435, ACTIVE=0x645 };
 extern const unsigned char font[];
+static const char *notice;
+void launcher_notice(const char *message) { notice=message; }
 
 static void box(uint32_t fb,unsigned x,unsigned y,unsigned w,unsigned h,uint16_t color)
 {
@@ -66,6 +68,12 @@ static void icon(uint32_t fb,unsigned x,unsigned y,unsigned item,uint16_t color)
         box(fb,x+1u,y+4u,2,14,color); box(fb,x+29u,y+4u,2,14,color);
         for(unsigned j=0;j<6u;++j) box(fb,x+5u+j*4u,y+7u,2,2,color);
         box(fb,x+9u,y+13u,14,2,color);
+    } else if(item==LAUNCH_MARIO) {
+        box(fb,x+2u,y+5u,28,14,color);
+        box(fb,x+7u,y+2u,18,3,color);
+        box(fb,x+7u,y+10u,8,2,DARK);
+        box(fb,x+10u,y+7u,2,8,DARK);
+        box(fb,x+21u,y+9u,3,3,DARK);
     } else {
         static const uint8_t edge[]={6,4,3,2,1,1,0,0,0,0,0,0,0,0,1,1,2,3,4,6};
         for(unsigned j=0;j<20u;++j) {
@@ -83,15 +91,15 @@ static void icon(uint32_t fb,unsigned x,unsigned y,unsigned item,uint16_t color)
 
 static void tile(uint32_t fb,unsigned item,int selected)
 {
-    static const char *const names[]={"TERMINAL","TILT MAZE","TYPING","ABOUT"};
-    static const unsigned widths[]={64,72,48,40};
+    static const char *const names[]={"TERMINAL","TILT MAZE","TYPING","MARIO","ABOUT"};
+    static const unsigned widths[]={64,72,48,40,40};
     unsigned x=item*TILE_WIDTH;
     uint16_t ink=selected?GOLD:INK;
     box(fb,x,TILE_TOP,TILE_WIDTH,TILE_HEIGHT,selected?ACTIVE:PLUM);
     if(item) box(fb,x,TILE_TOP+8u,1,40,0x546);
-    icon(fb,x+84u,TILE_TOP+6u,item,ink);
+    icon(fb,x+(TILE_WIDTH-32u)/2u,TILE_TOP+6u,item,ink);
     label(fb,x+(TILE_WIDTH-widths[item])/2u,TILE_TOP+29u,names[item],1,ink);
-    if(selected) box(fb,x+77u,TILE_TOP+50u,46,2,GOLD);
+    if(selected) box(fb,x+(TILE_WIDTH-46u)/2u,TILE_TOP+50u,46,2,GOLD);
 }
 
 void launcher_draw(unsigned slot,unsigned selected,int previous)
@@ -102,6 +110,7 @@ void launcher_draw(unsigned slot,unsigned selected,int previous)
         box(fb,0,73,800,2,0x435);
         label(fb,26,21,"MyOS",2,INK);
         label(fb,694,29,"by wxr&zbn",1,MUTED);
+        if(notice) label(fb,180,29,notice,1,GOLD);
         box(fb,0,FOOTER_TOP,800,600-FOOTER_TOP,DARK);
         label(fb,176,582,"LEFT / RIGHT   SELECT    ENTER   OPEN    ESC   WALLPAPER",1,MUTED);
         for(unsigned item=0;item<LAUNCH_COUNT;++item) tile(fb,item,item==selected);
