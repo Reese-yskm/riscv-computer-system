@@ -65,7 +65,14 @@ static int pending_enable,video_stall;
 static unsigned long ddr_writes;
 static uint16_t expected_ddr[800*600];
 static volatile uint32_t *video_regs=(volatile uint32_t *)DDR_VIDEO_BASE;
-uint32_t am_host_video_read(unsigned offset) { return video_regs[offset/4u]; }
+uint32_t am_host_video_read(unsigned offset)
+{
+    if(offset==0x84u) {
+        CHECK(video_regs[0x40u/4u]&0x100u);
+        return 0x4d5a3200u | video_regs[offset/4u];
+    }
+    return video_regs[offset/4u];
+}
 void am_host_video_write(unsigned offset,uint32_t value)
 {
     if(offset==0u || offset==0x2cu) {
@@ -78,7 +85,7 @@ void am_host_video_write(unsigned offset,uint32_t value)
         video_regs[0x14u/4u]|=2u;video_delay=3;
         if(offset==0u)video_regs[0]=value;
     } else {
-        CHECK(offset==0x10u || offset==0x20u || offset==0x24u || offset==0x28u);
+        CHECK(offset==0x10u || offset==0x20u || offset==0x24u || offset==0x28u || offset==0x84u);
         video_regs[offset/4u]=value;
     }
 }
@@ -151,6 +158,22 @@ static void test_scene_stream(void)
     CHECK(ddr_pixel(active,16,101)==row[2] && ddr_writes-before==6u);
     CHECK(ddr_pixel(previous,12,100)==0);
     CHECK(am_graphics_prepare());
+    CHECK(am_graphics_show());
+    video_regs[0x40u/4u]=0x103u;
+    am_graphics_maze_scale(true);
+    CHECK(video_regs[0x84u/4u]==1u);
+    unsigned compact=am_graphics_scene_slot();
+    before=ddr_writes;
+    am_graphics_scene_row(80,154,row,3);
+    am_graphics_scene_row(86,156,row,3);
+    CHECK(ddr_writes-before==4u);
+    CHECK(am_graphics_show() && ddr_writes-before==4u);
+    CHECK(ddr_pixel(compact,80,154)==row[0] && ddr_pixel(compact,82,154)==row[2]);
+    CHECK(ddr_pixel(compact,83,156)==row[0] && ddr_pixel(compact,85,156)==row[2]);
+    CHECK(ddr_pixel(compact,80,155)==0);
+    CHECK(am_graphics_prepare());
+    CHECK(video_regs[0x84u/4u]==0u);
+    video_regs[0x40u/4u]=3u;
     CHECK(am_graphics_show());
     am_graphics_native_span(13,100,row,3);
     CHECK(am_graphics_show());

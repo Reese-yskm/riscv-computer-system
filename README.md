@@ -2,7 +2,7 @@
 
 一套在 Nexys A7-100T 上运行的 RV32IM 计算机系统，从裸机字符终端扩展到了图形桌面、DDR 视频、AM 游戏和 FPGA 内的 NES 核心。
 
-**结项状态** · 小组已在 Nexys A7 上验证硬件版 Mario 可以加载并运行。结项位流为 `MyOS_NROM.bit`。
+**结项状态** · 小组已在 Nexys A7 上验证硬件版 Mario 可以加载并运行。最新发布的是 [Easy 动态迷宫加速版](release/maze-easy/README.md)，板上游戏帧率待测。
 
 [上板演示](#上板) · [源码构建](#从源码构建) · [开发过程](#结项报告完成情况和最终效果) · [验收结果](#5-验证结果与证据)
 
@@ -18,22 +18,22 @@
 | 内存与显示 | BRAM 启动、128 MiB DDR2、AXI、I/D Cache、800×600 RGB444 DDR 显示、字符终端和 BRAM 图形回退 |
 | MyOS | 图形桌面、彩色终端、历史和补全、`Ctrl+L`、`ls -l`、`eval`、快速串口加载 |
 | AM | 裸机 TRM 和轮询 IOE、打字游戏、Dhrystone |
-| 体感迷宫 | 三档随机地图、ADXL362、固定视角大地图 3D、局部重绘、竞速幽灵、弹性与摩擦调节、碰墙与通关音 |
+| 体感迷宫 | 三档随机地图、ADXL362、固定和动态 3D、Easy 优先更新、局部重绘、竞速幽灵、弹性与摩擦调节、碰墙与通关音 |
 | 多媒体 | 开场、动态壁纸、DDR 差分帧、PCM 音频、JTAG 媒体加载与短音效 |
 | 硬件 NES | FPGA 内的 6502 兼容核、PPU/APU、NROM 加载、双帧缓冲、手柄映射和退出恢复 |
 
 ## 上板
 
-1. 使用已发布的 [MyOS_NROM.bit](release/nes/MyOS_NROM.bit) 和配套 [MyOS_NROM.ltx](release/nes/MyOS_NROM.ltx)，或[从源码构建](#从源码构建)。2026-12-18 发布位流已嵌入桌面 Mario 入口和配套 MEM。
+1. 使用最新版 [MyOS_Maze_Easy.bit](release/maze-easy/MyOS_Maze_Easy.bit) 和配套 [探针文件](release/maze-easy/MyOS_Maze_Easy.ltx)，或[从源码构建](#从源码构建)。位流已经内置配套固件。
 2. 接好开发板、USB-JTAG 和 VGA。用 Vivado 2020.2 Hardware Manager 烧录位流，并指定同次构建的探针文件。
 3. 将 SW14 拨到 **0** 正常启动。SW15 拨到 **0** 使用板上键盘，拨到 **1** 使用串口输入。音频从 J8 输出。MyOS 启动后进入图形桌面。
 
-> `release/nes/` 已包含当前演示位流、探针、实现报告和 SHA256SUMS，也可用源码、配套 MEM 和构建脚本重新生成。前期位流对应各自的功能与固件版本，见[历史位流说明](bitstreams/README.md)。
+> 新版报告见 [Easy 发布说明](release/maze-easy/README.md)。此前的[桌面 Mario 位流](release/nes/MyOS_NROM.bit)和[其他历史位流](bitstreams/README.md)保留在各自目录。
 
 | 展示项目 | 操作 |
 | --- | --- |
 | 查看板卡与 CPU | 打开 Terminal，输入 `about` 或 `bench 10000` |
-| 3D 体感迷宫 | `maze`，选难度与规则，放平校准后倾斜板卡；`R` 同图重赛，`N` 换图 |
+| 3D 体感迷宫 | `maze`，选难度与规则，放平校准后倾斜板卡；`V` 切换动态和固定视角，`R` 同图重赛，`N` 换图 |
 | 打字游戏 | `type`，选 1–3 档速度，按对应字母；`Esc` 退出 |
 | 开场与动态壁纸 | 在 Vivado Tcl Console 执行 `source {你的仓库路径/tools/boot/load.tcl}`；资源就绪后输入 `boot` 或按 BTND |
 | Mario | 加载本地支持的卡带，桌面选择 MARIO 直接进入，或在终端输入 `mario` |
@@ -65,10 +65,11 @@ cp software/build/data.mem system/system.srcs/sources_1/imports/terminal_data.me
 在 Windows 打开 [Vivado 工程](system/system.xpr)，顶层为 `system_top`。或在仓库根目录运行下列批处理，Vivado 路径以本机安装位置为准。
 
 ~~~powershell
+$env:MYOS_BITSTREAM_OUTPUT = 'release/local-build'
 & 'E:/vivado/Vivado/2020.2/bin/vivado.bat' -mode batch -source system/build_myos_nes.tcl
 ~~~
 
-输出位流、探针、时序和资源报告位于 `release/nes/`。 [固件与位流清单](software/firmware_manifest.json)
+按上述命令构建时，位流、探针和报告输出到 `release/local-build/`。 [固件与位流清单](software/firmware_manifest.json)
 
 ### 串口
 
@@ -240,7 +241,7 @@ flowchart LR
 - `system/system.xpr`、RTL、约束、IP 配置与仿真测试。
 - `software/` 下的裸机固件、应用、交叉编译脚本和硬件 NROM 加载说明。
 - `system/system.srcs/sources_1/imports/` 内的同批指令、数据 MEM。
-- 本机 `release/nes/` 下的 `MyOS_NROM.bit` 和 `MyOS_NROM.ltx`。项目可用 `system/build_myos_nes.tcl` 复现，并输出资源和时序报告。
+- [Easy 动态迷宫位流、探针及实现报告](release/maze-easy/README.md)。项目可用 `system/build_myos_nes.tcl` 重新构建。
 - `tools/boot/` 下的开场媒体与加载脚本，`docs/assets/` 中的结项说明用图。卡带放在本地，工程不将其作为发布产物。
 
 **结项成果** · 已把 CPU、终端、AM、板载外设、DDR 图形与硬件 NES 接成一套可在同一块 FPGA 上启动、操作和展示的系统。

@@ -122,10 +122,17 @@ module tb_ddr_video;
     end
     reg [11:0] expected1=0,expected2=0;
     reg eh1,eh2,ev1,ev2;
+    reg scaled=0;
+    integer sx,sy;
     always @(posedge pclk)begin
-        expected1<=on && dut.h_count>=216 && dut.h_count<1016 &&
-            dut.v_count>=27 && dut.v_count<627 && dut.v_count!=327
-            ?color(dut.v_count-27,dut.h_count-216):0;
+        sx=dut.h_count-216;sy=dut.v_count-27;
+        expected1<=0;
+        if(on && sx>=0 && sx<800 && sy>=0 && sy<600)begin
+            if(scaled && sy>=154 && sy<514)begin
+                if(sx>=80 && sx<720 && sy!=300 && sy!=301)
+                    expected1<=color(sy&~1,(sx>>1)+40);
+            end else if(sy!=300) expected1<=color(sy,sx);
+        end
         expected2<=expected1;
         eh1<=dut.h_count<128;eh2<=eh1;ev1<=dut.v_count<4;ev2<=ev1;
         #1;
@@ -159,8 +166,22 @@ module tb_ddr_video;
         access(0,1,0,0);wait(!on);
         repeat(4)@(posedge clk);access(24,0,0,0);
         if(sd!==frame_before+1)$fatal(1,"Gray frame counter crossing mismatch");
+        access('h84,0,0,0);
+        if(sd!==32'h4d5a3200)$fatal(1,"Maze scale capability missing");
+        access('h84,1,1,0);
+        access(0,1,1,0);
+        wait(on); scaled=1; bursts=0;
+        wait(dut.h_count==0 && dut.v_count==1); measure=1;
+        wait(dut.v_count==627 && dut.h_count==1050); measure=0;
+        if(bursts!=420)$fatal(1,"Expected 420 distinct lines with scaling, got %0d",bursts);
+        access('h84,1,0,0);
+        access('h2c,1,1,0);
+        wait(dut.frame_start);@(negedge pclk);scaled=0;
+        wait(dut.h_count==0 && dut.v_count==1);measure=1;
+        wait(dut.v_count==627 && dut.h_count==1050);measure=0;
+        if(dut.maze_2x_pixel)$fatal(1,"Scale must leave at a frame boundary");
         $display("Checks: %0d Errors: 0; line bursts: %0d",checks,bursts);
         $display("RESULT: PASS");$finish;
     end
-    initial begin #60000000;$fatal(1,"DDR video timeout");end
+    initial begin #150000000;$fatal(1,"DDR video timeout");end
 endmodule

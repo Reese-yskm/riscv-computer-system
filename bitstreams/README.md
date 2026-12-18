@@ -1,6 +1,6 @@
 # 历史 FPGA 位流
 
-本目录保留基础系统和后续迷宫版本的位流。结项演示使用从当前源码生成的 `MyOS_NROM.bit`，详见[结项上板步骤](../README.md#上板)。
+本目录保留基础系统和后续迷宫版本的位流。最新演示版见 [Easy 动态迷宫发布](../release/maze-easy/README.md)。
 
 ## 基础版 system_top.bit
 

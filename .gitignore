@@ -50,3 +50,8 @@ Thumbs.db
 
 # Local cartridge used for hardware testing
 /mario.nes
+
+# Easy tilt release and local rebuild output
+!/release/maze-easy/*.bit
+!/release/maze-easy/*.ltx
+/release/local-build/

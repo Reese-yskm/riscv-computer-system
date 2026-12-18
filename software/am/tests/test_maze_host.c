@@ -13,11 +13,14 @@ static uint32_t scene_hash;
 static uint16_t image[VIEW_H][VIEW_W], partial[VIEW_H][VIEW_W];
 void am_graphics_native_span(int x,int y,const uint16_t *pixels,unsigned count)
 {
-    assert(count <= (unsigned)view_w && x >= 0 && x + (int)count <= screen_w);
+    int width = view_w * pixel_scale, height = view_h * pixel_scale;
+    int origin_y = (screen_h+68-height)/2;
+    if (pixel_scale == 2) origin_y &= ~1;
+    assert(count <= (unsigned)width && x >= 0 && x + (int)count <= screen_w);
     assert(y >= 72 && y < screen_h - 24);
-    int line=y-(screen_h+68-view_h)/2;
-    int col=x-(screen_w-view_w)/2;
-    assert(line>=0 && line<view_h && col>=0 && col+(int)count<=view_w);
+    int line = y - origin_y;
+    int col = x - (screen_w-width)/2;
+    assert(line>=0 && line<height && col>=0 && col+(int)count<=width);
     memcpy(&image[line][col],pixels,count*sizeof(*pixels));
     scene_pixels+=count;
     for(unsigned i=0;i<count;++i) {
@@ -25,10 +28,21 @@ void am_graphics_native_span(int x,int y,const uint16_t *pixels,unsigned count)
         scene_hash=(scene_hash^pixels[i])*16777619u;
         if(pixels[i]==0x6df) ++scene_walls;
         if(pixels[i]==0xfd5 || pixels[i]==0xffc) ++scene_ball;
-        if(count==(unsigned)view_w && pixels[i] && (!i || i+1==count || !line || line+1==view_h))
+        if(count==(unsigned)width && pixels[i] && (!i || i+1==count || !line || line+1==height))
             ++scene_ink_at_edge;
     }
     ++scene_rows;
+}
+void am_graphics_maze_scale(bool enable) { (void)enable; }
+static unsigned target_slot;
+unsigned am_graphics_scene_slot(void) { return target_slot; }
+void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
+{
+    uint16_t expanded[VIEW_W];
+    assert(pixel_scale==2 && 2u*count<=VIEW_W && !(x&1));
+    for (unsigned i=0; i<count; ++i) expanded[2*i]=expanded[2*i+1]=pixels[i];
+    am_graphics_native_span(x,y,expanded,2u*count);
+    am_graphics_native_span(x,y+1,expanded,2u*count);
 }
 void audio_maze_impact(void) { ++sounds; }
 void am_gpu_draw(const AM_GPU_FBDRAW_T *draw)
@@ -157,6 +171,66 @@ static void check_scene(void)
     assert(row_color[6]==0xfd5);
 }
 
+static void check_tilt_scene(void)
+{
+    screen_w=800;
+    screen_h=600;
+    layout(2,47);
+    Ball ball={(left+cell_size/2)*UNIT,(top+rows*cell_size-cell_size/2)*UNIT,0,0};
+    Trail trail={0};
+    pixel_scale=2;
+    scene_roll=scene_pitch=0;
+    draw_scene(&ball,&trail,0,NULL,true);
+    memcpy(partial,image,sizeof(image));
+
+    int roll=0;
+    for (int i=0;i<40;++i) roll=camera_follow(roll,2000);
+    assert(camera_angle(roll)==32);
+    for (int i=0;i<40;++i) roll=camera_follow(roll,0);
+    assert(roll==0 && camera_angle(roll)==0);
+    assert(camera_angle(camera_follow(0,-2000))<0);
+
+    for (int x=-32;x<=32;x+=64) {
+        for (int y=-32;y<=32;y+=64) {
+            scene_roll=x;
+            scene_pitch=y;
+            scene_ink_at_edge=scene_walls=scene_ball=0;
+            draw_scene(&ball,&trail,0,NULL,true);
+            assert(memcmp(partial,image,sizeof(image))!=0);
+            assert(view_w==320 && view_h==180 && scene_ink_at_edge==0);
+            assert(scene_walls>100 && scene_ball>0);
+        }
+    }
+    ball.x+=2*UNIT;
+    scene_pixels=0;
+    draw_scene(&ball,&trail,0,NULL,false);
+    assert(scene_pixels<2000);
+    memcpy(partial,image,sizeof(image));
+    draw_scene(&ball,&trail,0,NULL,true);
+    assert(memcmp(partial,image,sizeof(image))==0);
+
+    target_slot=1;
+    memset(image,0,sizeof(image));
+    scene_pixels=0;
+    draw_scene(&ball,&trail,0,NULL,false);
+    assert(scene_pixels==640u*360u && memcmp(partial,image,sizeof(image))==0);
+
+    target_slot=0;
+    ball.x+=UNIT;
+    scene_pixels=0;
+    draw_scene(&ball,&trail,0,NULL,false);
+    assert(scene_pixels<2000);
+    memcpy(partial,image,sizeof(image));
+    draw_scene(&ball,&trail,0,NULL,true);
+    assert(memcmp(partial,image,sizeof(image))==0);
+
+    reset_scene_slots();
+    pixel_scale=1;
+    scene_roll=scene_pitch=0;
+    draw_scene(&ball,&trail,0,NULL,true);
+    assert(view_w==640 && view_h==360);
+}
+
 int main(void)
 {
     screen_w = 800;
@@ -243,6 +317,7 @@ int main(void)
         for(unsigned level=0;level<3;++level) {
             layout(level, 12345);
             check_scene();
+    check_tilt_scene();
         }
     }
     puts("Maze host tests: 600 maps, physics, audio, replay, ghost and 3D raster PASS");

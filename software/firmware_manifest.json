@@ -1,52 +1,55 @@
 {
-  "built_at": "2026-12-17T11:04:55+08:00",
-  "target": "RV32IM / ILP32 / 50 MHz, with hardware NROM launcher",
+  "built_at": "2026-12-18T15:39:59+08:00",
+  "target": "RV32IM / ILP32 / 50 MHz, with hardware NROM and Easy tilt rendering",
   "entry": "0x00000000",
-  "software_source_sha256": "3c24f7e6b452a9fe0adb69d6fd1be9216ffe04ff616ee0f342dd1bba110f3695",
-  "elf_sha256": "5f0bb3d00dff42ff0ef2f57d80c7f7bcee59d782917e6691ee32e720c06a008a",
+  "elf_sha256": "a00eae5905f960bcee4709d37fe9626b9dc01a988a45d728e0e902feeaa69432",
   "sections": {
     ".text": {
       "address": "0x00000000",
-      "bytes": 60032
+      "bytes": 59956
     },
     ".rodata": {
       "address": "0x00100000",
-      "bytes": 11572
+      "bytes": 11196
     },
     ".data": {
-      "address": "0x00102D34",
+      "address": "0x00102BBC",
       "bytes": 308
     },
     ".bss": {
-      "address": "0x00102E68",
-      "bytes": 113804
+      "address": "0x00102CF0",
+      "bytes": 114308
     }
   },
-  "bss_end": "0x0011EAF4",
+  "bss_end": "0x0011EB74",
   "stack_bottom": "0x0011F000",
   "stack_top": "0x00120000",
-  "heap_space_before_stack_bytes": 1292,
+  "heap_space_before_stack_bytes": 1164,
   "images": [
     {
       "path": "system/system.srcs/sources_1/imports/instruction.mem",
       "word_count": 16384,
-      "word_data_sha256": "dbbfce7d8e918426b57a686efae020890ea96e61a059d9e1b86aca8917521040"
+      "word_data_sha256": "c55b9794c201fdee2dbfd654fedcd61f6a124fb99eeb97ddf98161d7c7dfab28"
     },
     {
       "path": "system/system.srcs/sources_1/imports/terminal_data.mem",
       "word_count": 32768,
-      "word_data_sha256": "b1aee13e1803cf3f72c265337d7be6ff9d71ed2e21fce0c637b03aa9f398d02b"
+      "word_data_sha256": "2c94d4c74d0a8089d3c3cf2276fcac82417fe27c6b73ee9f095d5c4a6799b85f"
     }
   ],
   "bitstream_updated": true,
   "hardware_synthesized": true,
   "hardware_tested_on_board": false,
-  "note": "Published NROM bitstream generated on 2026-12-18 embeds the paired MEM for desktop Mario and clean terminal transitions. Board validation of this artifact remains pending.",
+  "note": "Easy tilt bitstream embeds the paired MEM. Board frame rate and latency remain unmeasured.",
   "host_tests": {
     "console_checks": 8354,
+    "editor_checks": 53383,
+    "am_checks": 10868,
+    "maze_maps": 600,
+    "uart_tests": 6,
     "result": "PASS"
   },
-  "project_check": "RV32IM build, 8354 console checks, desktop NES lifecycle and repeated exit, missing/invalid cartridge cases, and all 25 five-item menu transitions with framebuffer guards passed. This software update awaits board validation. Mocked-MMIO desktop menu -> Mario -> desktop -> fresh terminal passed with framebuffer-before-NES-stop and hidden-character-clear ordering assertions. Vivado 2020.2 rebuilt c43b102 hardware and paired MEM on 2026-12-18, bitgen completed successfully, setup/hold constraints met, zero routing errors.",
+  "project_check": "RV32IM build, host regression, XSim VGA scanout (1986332 checks), Vivado synthesis, routing, timing and bit generation passed.",
   "published_bitstream": {
     "path": "bitstreams/system_top.bit",
     "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",
@@ -66,14 +69,14 @@
     "firmware_matches_current_source": false
   },
   "current_bitstream": {
-    "path": "release/nes/MyOS_NROM.bit",
-    "sha256": "b0960faeefb62a4b503363af8fdcf2b459df5f4413206e4b3db015c9a04a470e",
-    "ltx_path": "release/nes/MyOS_NROM.ltx",
+    "path": "release/maze-easy/MyOS_Maze_Easy.bit",
+    "sha256": "6b591cb780c2d36df2d57fcf9454b2ec0a605d91f867426748fccb4abeb04d7a",
+    "ltx_path": "release/maze-easy/MyOS_Maze_Easy.ltx",
     "ltx_sha256": "737383421116f4032346b6c089e92f73eb4eeaaf29f2a71d288a9cc6ab8d2e20",
-    "generated_at": "2026-12-18T12:53:10+08:00",
-    "source_commit": "c43b102f9ff16994e6832f9b65c7657bc829e423",
-    "setup_wns_ns": 0.922,
-    "hold_whs_ns": 0.021,
+    "generated_at": "2026-12-18T15:51:21+08:00",
+    "build_base_commit": "14a212fe405b685b5f486ba8fae2e771cd9374a9",
+    "setup_wns_ns": 1.316,
+    "hold_whs_ns": 0.019,
     "routing_errors": 0,
     "block_ram_tiles_used": 134,
     "block_ram_tiles_available": 135,
@@ -103,6 +106,21 @@
     "block_ram_tiles_available": 135,
     "tested_on_board": false,
     "board_validation_note": "The team confirmed that hardware Mario loaded and ran on the board. The board test did not record the bitstream SHA-256, so this exact artifact was not independently identified.",
+    "firmware_matches_current_source": false
+  },
+  "previous_desktop_nrom": {
+    "path": "release/nes/MyOS_NROM.bit",
+    "sha256": "b0960faeefb62a4b503363af8fdcf2b459df5f4413206e4b3db015c9a04a470e",
+    "ltx_path": "release/nes/MyOS_NROM.ltx",
+    "ltx_sha256": "737383421116f4032346b6c089e92f73eb4eeaaf29f2a71d288a9cc6ab8d2e20",
+    "generated_at": "2026-12-18T12:53:10+08:00",
+    "source_commit": "c43b102f9ff16994e6832f9b65c7657bc829e423",
+    "setup_wns_ns": 0.922,
+    "hold_whs_ns": 0.021,
+    "routing_errors": 0,
+    "block_ram_tiles_used": 134,
+    "block_ram_tiles_available": 135,
+    "tested_on_board": false,
     "firmware_matches_current_source": false
   }
 }

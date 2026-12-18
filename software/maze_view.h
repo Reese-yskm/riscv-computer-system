@@ -13,8 +13,35 @@ static uint16_t row_color[VIEW_W];
 static int16_t row_depth[VIEW_W];
 static Vertex wall_dx[2], wall_dy[2], wall_up;
 static int scene_x0, scene_y0, scene_scale, span_first, span_end, view_w, view_h;
-static Marker previous_markers[TRAIL_POINTS + 3];
-static unsigned previous_count;
+typedef struct {
+    Marker markers[TRAIL_POINTS + 3];
+    unsigned count;
+    int roll, pitch;
+    bool ready;
+} SceneSlot;
+
+static SceneSlot scene_slots[3];
+static void (*scene_slice)(void *);
+static void *scene_slice_context;
+
+static void reset_scene_slots(void)
+{
+    for (unsigned i=0; i<3; ++i) scene_slots[i].ready=false;
+}
+static int scene_roll, scene_pitch, pixel_scale;
+
+static int camera_follow(int angle, int tilt)
+{
+    int target = clamp(tilt / 16, -32, 32) * 16;
+    int delta = target - angle;
+    return angle + (delta > 0 ? (delta + 3) / 4 : (delta - 3) / 4);
+}
+
+static int camera_angle(int angle)
+{
+    /* Signed Q8 slope, rounded in steps of 4 to avoid tiny redraws. */
+    return angle < 0 ? -camera_angle(-angle) : ((angle + 32) / 64) * 4;
+}
 
 static Vertex add(Vertex a, Vertex b)
 {
@@ -23,6 +50,16 @@ static Vertex add(Vertex a, Vertex b)
 
 static Vertex project_vector(int x, int y, int z)
 {
+    if (scene_roll || scene_pitch) {
+        /* Small-angle rotation in board coordinates. Positive input lowers
+           the surface in the direction that the same input rolls the ball. */
+        int xx = x * 256 + scene_roll * z;
+        int yy = y * 256 + scene_pitch * z;
+        int zz = z * 256 - scene_roll * x - scene_pitch * y;
+        return (Vertex){(xx - yy) * scene_scale / 4096,
+                        ((xx + yy) * 8 - zz * 24) * scene_scale / 65536,
+                        ((xx + yy) * 3 + zz * 2) / 256};
+    }
     return (Vertex){(x - y) * scene_scale / 16,
                     ((x + y) * 8 - z * 24) * scene_scale / 256,
                     (x + y) * 3 + z * 2};
@@ -115,13 +152,23 @@ static Vertex project_marker(int x,int y,int z)
 static void draw_scene(const Ball *ball, const Trail *trail, uint32_t now,
                        const Point *ghost, bool full)
 {
-    if (full) {
-        previous_count = 0;
+    if (!pixel_scale) pixel_scale = 1;
+    SceneSlot *slot = &scene_slots[pixel_scale == 2 ? am_graphics_scene_slot() : 0u];
+    bool replace = full || !slot->ready ||
+                   slot->roll != scene_roll || slot->pitch != scene_pitch;
+    if (full || !slot->ready) {
         scene_x0 = left + cols * cell_size / 2;
         scene_y0 = top + rows * cell_size / 2;
-        view_w=screen_w>=800 ? VIEW_W : 560;
-        view_h=screen_h>=600 ? VIEW_H : 304;
-        scene_scale = (view_w-28) * 256 / ((cols + rows) * cell_size + 14);
+        view_w=(screen_w>=800 ? VIEW_W : 560) / pixel_scale;
+        view_h=(screen_h>=600 ? VIEW_H : 304) / pixel_scale;
+        scene_scale = (view_w-(pixel_scale == 2 ? 24 : 28)) * 256 / ((cols + rows) * cell_size + 14);
+        if (pixel_scale == 2) {
+            /* Keep one zoom for all angles. Budget vertical room for both
+               maximum slopes, the tray and the top of the walls. */
+            int extent = 2816 * ((cols + rows) * cell_size + 24)
+                       + 6656 * (WALL_Z - TRAY_Z);
+            scene_scale = low(scene_scale, (view_h - 16) * 1048576 / extent);
+        }
         int thick = 2 * HALF_WALL;
         wall_dx[0] = project_vector(cell_size + thick, 0, 0);
         wall_dx[1] = project_vector(thick, 0, 0);
@@ -147,21 +194,32 @@ static void draw_scene(const Ball *ball, const Trail *trail, uint32_t now,
     for (unsigned i = 0; i < trail->count; ++i) {
         TrailPoint p = trail->points[i];
         if (now - p.time < TRAIL_US)
-            markers[n++] = (Marker){project_marker(p.x, p.y, 1), 2, 0xcb3, false};
+            markers[n++] = (Marker){project_marker(p.x, p.y, 1), 2/pixel_scale, 0xcb3, false};
     }
-    if (ghost) markers[n++] = (Marker){project_marker(ghost->x, ghost->y, RADIUS), 4, 0x3ed, false};
+    if (ghost) markers[n++] = (Marker){project_marker(ghost->x, ghost->y, RADIUS), 4/pixel_scale, 0x3ed, false};
     int x = ball->x / UNIT, y = ball->y / UNIT;
-    int radius=high(5,RADIUS*scene_scale/181);
+    int radius=high(5/pixel_scale,RADIUS*scene_scale/181);
     markers[n++] = (Marker){project_marker(x + 1, y + 1, 1), radius-1, 0x012, false};
     markers[n++] = (Marker){project_marker(x, y, RADIUS), radius, 0xfd5, true};
-    int origin_x = (screen_w - view_w) / 2;
-    int origin_y = (screen_h + 68 - view_h) / 2;
+    int origin_x = (screen_w - view_w * pixel_scale) / 2;
+    int origin_y = (screen_h + 68 - view_h * pixel_scale) / 2;
+    if (pixel_scale == 2) origin_y &= ~1;
+    int wall_first[2], wall_end[2];
+    for (unsigned axis = 0; axis < 2; ++axis) {
+        int u = wall_dx[axis].y, v = wall_dy[axis].y, z = wall_up.y;
+        wall_first[axis] = low(0,u) + low(0,v) + low(0,z);
+        wall_end[axis] = high(0,u) + high(0,v) + high(0,z);
+    }
+    uint16_t band_walls[MAX_WALLS];
+    unsigned band_count = 0;
+    int band = -1;
     for (int line = 0; line < view_h; ++line) {
-        span_first = full ? 0 : view_w;
-        span_end = full ? view_w : 0;
-        if (!full) {
-            for (unsigned i = 0; i < n + previous_count; ++i) {
-                const Marker *p = i < n ? &markers[i] : &previous_markers[i-n];
+        if (!(line&3) && scene_slice) scene_slice(scene_slice_context);
+        span_first = replace ? 0 : view_w;
+        span_end = replace ? view_w : 0;
+        if (!replace) {
+            for (unsigned i = 0; i < n + slot->count; ++i) {
+                const Marker *p = i < n ? &markers[i] : &slot->markers[i-n];
                 if (line < p->point.y-p->radius || line > p->point.y+p->radius) continue;
                 span_first = low(span_first, p->point.x-p->radius);
                 span_end = high(span_end, p->point.x+p->radius+1);
@@ -177,20 +235,41 @@ static void draw_scene(const Ball *ball, const Trail *trail, uint32_t now,
         paint_box(floor, floor_dx, floor_dy, floor_up, line, 0x134, 0x035, 0x024);
         paint_face(start, marker_dx, marker_dy, line, 0x37a);
         paint_face(exit, marker_dx, marker_dy, line, 0x395);
-        for (unsigned i = 0; i < wall_count; ++i) {
-            ProjectedWall w = projected[i];
-            unsigned axis = walls[i].x1 - walls[i].x0 < walls[i].y1 - walls[i].y0;
+        /* Reuse the wall candidates for eight rows. Keep map order so
+           adjacent faces with equal depth have deterministic ownership. */
+        if (line / 8 != band) {
+            band = line / 8;
+            band_count = 0;
+            int first = band * 8 * GEOM + GEOM/2;
+            int last = first + 7 * GEOM;
+            for (unsigned i = 0; i < wall_count; ++i) {
+                unsigned axis = walls[i].x1 - walls[i].x0 < walls[i].y1 - walls[i].y0;
+                int y = projected[i].y;
+                if (last >= y + wall_first[axis] && first < y + wall_end[axis])
+                    band_walls[band_count++] = (uint16_t)(2*i + axis);
+            }
+        }
+        for (unsigned candidate = 0; candidate < band_count; ++candidate) {
+            unsigned entry = band_walls[candidate], axis = entry & 1u;
+            ProjectedWall w = projected[entry / 2u];
             int sample=line*GEOM+GEOM/2;
-            if (sample < w.y+wall_up.y || sample >= w.y+wall_dx[axis].y+wall_dy[axis].y) continue;
+            if (sample < w.y+wall_first[axis] || sample >= w.y+wall_end[axis]) continue;
             paint_box((Vertex){w.x, w.y, w.depth}, wall_dx[axis], wall_dy[axis],
                       wall_up, line, 0x6df, 0x079, 0x046);
         }
         for (unsigned i = 0; i < n; ++i) paint_marker(&markers[i], line);
-        am_graphics_native_span(origin_x + span_first, origin_y + line,
-                                row_color + span_first, (unsigned)(span_end-span_first));
+        if (pixel_scale == 2)
+            am_graphics_scene_row(origin_x + 2*span_first, origin_y + 2*line,
+                                  row_color + span_first, (unsigned)(span_end-span_first));
+        else
+            am_graphics_native_span(origin_x + span_first, origin_y + line,
+                                    row_color + span_first, (unsigned)(span_end-span_first));
     }
-    previous_count = n;
-    for (unsigned i = 0; i < n; ++i) previous_markers[i] = markers[i];
+    slot->ready = true;
+    slot->roll = scene_roll;
+    slot->pitch = scene_pitch;
+    slot->count = n;
+    for (unsigned i = 0; i < n; ++i) slot->markers[i] = markers[i];
 }
 
 #endif

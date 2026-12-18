@@ -17,7 +17,8 @@
 static bool ddr_backend,probed,prepared,visible,gpu_fault;
 static unsigned int front_slot;
 static uint16_t dirty_left[DDR_VIDEO_HEIGHT],dirty_right[DDR_VIDEO_HEIGHT];
-static bool dirty, scene_pending;
+static bool dirty, scene_pending, maze_scan_2x;
+enum { MAZE_SCALE_REG=0x84u, MAZE_SCALE_SIGNATURE=0x4d5a3200u };
 static uint16_t colors[16];
 static unsigned int color_count;
 static uint32_t previous_rgb;
@@ -192,6 +193,7 @@ bool am_graphics_prepare_color(uint32_t rgb)
 {
     if(!am_graphics_end()) return false;
     gpu_fault=false;if(!probed) am_gpu_probe();front_slot=0;clear_damage();
+    am_graphics_maze_scale(false);
     if(ddr_backend) {
         /* 直接写目标底色，三槽从相同内容开始；不再先清黑再绘制全屏。
          * 预备阶段尚未显示，安全地初始化全部槽位。 */
@@ -282,6 +284,15 @@ static void scene_row(int x,int y,const uint16_t *pixels,unsigned count,bool pat
        count>(unsigned)((ddr_backend?800:640)-x)/2u) return;
     if(ddr_backend) {
         unsigned slot=(front_slot+1u)%3u;
+        if(maze_scan_2x && !patch) {
+            unsigned offset=(unsigned)y*DDR_VIDEO_STRIDE+(unsigned)(80+(x-80)/2)*2u;
+            if(offset&2u) { store_ddr(slot,offset,*pixels++,2);offset+=2;--count; }
+            for(;count>=2u;count-=2u,offset+=4,pixels+=2)
+                store_ddr(slot,offset,pixels[0]|((uint32_t)pixels[1]<<16),4);
+            if(count) store_ddr(slot,offset,*pixels,2);
+            scene_pending=true;
+            return;
+        }
         unsigned offset=(unsigned)y*DDR_VIDEO_STRIDE+(unsigned)x*2u;
         for(unsigned i=0;i<count;++i,offset+=4u) {
             uint32_t pair=pixels[i]|((uint32_t)pixels[i]<<16);
@@ -310,6 +321,18 @@ static void scene_row(int x,int y,const uint16_t *pixels,unsigned count,bool pat
             fb[640u+2u*i]=idx;fb[641u+2u*i]=idx;
         }
     }
+}
+void am_graphics_maze_scale(bool enable)
+{
+    maze_scan_2x=false;
+    if(ddr_backend && (video_read(0x40u)&0x100u) && (video_read(MAZE_SCALE_REG)&~1u)==MAZE_SCALE_SIGNATURE) {
+        video_write(MAZE_SCALE_REG,enable ? 1u : 0u);
+        maze_scan_2x=enable;
+    }
+}
+unsigned am_graphics_scene_slot(void)
+{
+    return ddr_backend ? (front_slot+1u)%3u : 0u;
 }
 void am_graphics_scene_row(int x,int y,const uint16_t *pixels,unsigned count)
 {

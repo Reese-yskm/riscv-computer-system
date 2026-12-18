@@ -7,8 +7,8 @@ set_false_path -to [get_pins -of_objects $video_sync_cells -filter {REF_PIN_NAME
 
 # Bundled configuration stays stable from request until acknowledgement.
 # Bound routing below one pixel cycle (25 ns); do not false-path the payload bus.
-set video_payload_from [get_cells -quiet -hier -filter {NAME =~ *u_ddr_video/payload_base_reg* || NAME =~ *u_ddr_video/payload_enable_reg*}]
-set video_payload_to [get_cells -quiet -hier -filter {NAME =~ *u_ddr_video/base_pixel_reg* || NAME =~ *u_ddr_video/enable_pixel_reg*}]
+set video_payload_from [get_cells -quiet -hier -filter {NAME =~ *u_ddr_video/payload_base_reg* || NAME =~ *u_ddr_video/payload_enable_reg* || NAME =~ *u_ddr_video/payload_maze_2x_reg*}]
+set video_payload_to [get_cells -quiet -hier -filter {NAME =~ *u_ddr_video/base_pixel_reg* || NAME =~ *u_ddr_video/enable_pixel_reg* || NAME =~ *u_ddr_video/maze_2x_pixel_reg*}]
 set_max_delay 20.0 -datapath_only -from $video_payload_from -to $video_payload_to
 
 # Gray frame counter changes one bit at a time; preserve that property in routing.

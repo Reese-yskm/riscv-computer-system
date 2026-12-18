@@ -14,11 +14,13 @@ bool am_graphics_show(void);
 bool am_graphics_end(void);
 bool am_graphics_ok(void);
 bool am_graphics_is_ddr(void);
-/* Complete replacement of a viewport. Call once per source row (2x output)
- * before show; ordinary HUD drawing must stay outside the viewport rows. */
-/* Incremental RGB444 2x span shared by all frame slots. */
+/* RGB444 spans shared by all frame slots. */
 void am_graphics_native_span(int x,int y,const uint16_t *rgb444,unsigned count);
 void am_graphics_patch_row(int x,int y,const uint16_t *rgb444,unsigned count);
+/* 2x RGB444 writes to the next DDR slot only. The caller must track
+ * damage per slot and keep shared HUD drawing outside the scene. */
+unsigned am_graphics_scene_slot(void);
+void am_graphics_maze_scale(bool enable);
 void am_graphics_scene_row(int x,int y,const uint16_t *rgb444,unsigned count);
 void am_graphics_text(int x,int y,const char *text,uint32_t fg,uint32_t bg);
 #endif

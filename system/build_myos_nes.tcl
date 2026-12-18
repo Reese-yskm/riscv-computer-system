@@ -1,5 +1,8 @@
 set here [file dirname [file normalize [info script]]]
 set output [file normalize "$here/../release/nes"]
+if {[info exists ::env(MYOS_BITSTREAM_OUTPUT)] && $::env(MYOS_BITSTREAM_OUTPUT) ne ""} {
+    set output [file normalize $::env(MYOS_BITSTREAM_OUTPUT)]
+}
 file mkdir $output
 open_project "$here/system.xpr"
 source "$here/register_nes_sources.tcl"

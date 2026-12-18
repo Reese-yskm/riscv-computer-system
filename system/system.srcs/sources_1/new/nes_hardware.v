@@ -139,7 +139,7 @@ module nes_hardware(
     wire [35:0] word_q=tail_q?lutram_q:bram_q;
     reg [2:0] pixel_q;
     reg image_q;
-    // NES system palette. Entry 0 occupies the lowest 15 bits.
+    // BGR555 palette: red is in bits [4:0]. Entry 0 occupies the lowest 15 bits.
     localparam [959:0] NES_COLORS = {
         15'h0000, 15'h0000, 15'h7f7f, 15'h7fe0, 15'h6ff7, 15'h5ff7, 15'h3ffb, 15'h3f7f,
         15'h579f, 15'h5b5e, 15'h629f, 15'h7eff, 15'h7efb, 15'h7ef7, 15'h7f94, 15'h7fff,
@@ -151,8 +151,8 @@ module nes_hardware(
         15'h0051, 15'h0055, 15'h1015, 15'h4012, 15'h5ca8, 15'h5c00, 15'h7c00, 15'h3def
     };
     wire [5:0] color_index=word_q[pixel_q*6+:6];
-    wire [14:0] color_rgb=NES_COLORS[color_index*15+:15];
-    assign rgb=image_q?{color_rgb[14:11],color_rgb[9:6],color_rgb[4:1]}:12'd0;
+    wire [14:0] color_bgr=NES_COLORS[color_index*15+:15];
+    assign rgb=image_q?{color_bgr[4:1],color_bgr[9:6],color_bgr[14:11]}:12'd0;
 
     always @(posedge pixel_clk) begin
         if(pixel_reset) begin

@@ -443,6 +443,46 @@ static void tuning_info(const Physics *physics)
     if (physics->practice) am_graphics_text(304, 16, "PRACTICE", BALL, PANEL);
 }
 
+typedef struct {
+    Race *race;
+    Ball *ball;
+    const Physics *physics;
+    int zero_x, zero_y, tx, ty;
+    uint32_t sequence, begin, tick, last_sample, last_sound;
+    RoundResult result;
+} Motion;
+
+static void advance_motion(void *context)
+{
+    Motion *motion = context;
+    if (motion->result != RUNNING) return;
+    uint32_t now = *timer;
+    int x,y;
+    if (sample(&motion->sequence, &x, &y)) {
+        int dx=clamp(motion->zero_y-y,-2000,2000);
+        int dy=clamp(x-motion->zero_x,-2000,2000);
+        if (motion->race->level==0) {
+            motion->tx=(motion->tx+dx)/2;
+            motion->ty=(motion->ty+dy)/2;
+        } else {
+            motion->tx=(3*motion->tx+dx)/4;
+            motion->ty=(3*motion->ty+dy)/4;
+        }
+        motion->last_sample=now;
+    }
+    if (now-motion->last_sample>200000u) motion->tx=motion->ty=0;
+    if (now-motion->tick>12u*STEP_US) motion->tick=now-12u*STEP_US;
+    while (now-motion->tick>=STEP_US) {
+        unsigned impact=move(motion->ball,motion->tx,motion->ty,motion->physics);
+        motion->tick+=STEP_US;
+        record_point(motion->race->attempt,motion->tick-motion->begin,ball_point(motion->ball));
+        impact_sound(impact,motion->race->challenge,now,&motion->last_sound);
+        motion->result=round_result(motion->ball,impact,motion->race->challenge);
+        if (motion->result==CLEARED) audio_game_effect(SFX_WIN);
+        if (motion->result!=RUNNING) break;
+    }
+}
+
 static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, uint32_t selected_at)
 {
     Physics physics = {DEFAULT_BOUNCE, DEFAULT_FRICTION, false};
@@ -455,10 +495,17 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
     panel_text(24,16,"TILT MAZE");
     am_graphics_text(128,16,levels[race->level].name,PANEL_MUTED,PANEL);
     am_graphics_text(200,16,race->challenge ? "NO HIT" : "NORMAL RULES",PANEL_MUTED,PANEL);
-    panel_text(screen_w-198,screen_h-24,"R RETRY  N NEW  ESC");
+    panel_text(screen_w-198,screen_h-24,"V VIEW R/N ESC");
     race_info(race);
     const Trace *ghost = race->best && race->best->time <= TRACE_LIMIT ? race->best : NULL;
     if (ghost) am_graphics_text(24, 36, "CYAN: BEST GHOST", GHOST, PANEL);
+    bool tilt_view = screen_w >= 800;
+    int roll = 0, pitch = 0;
+    scene_roll = scene_pitch = 0;
+    pixel_scale = tilt_view ? 2 : 1;
+    am_graphics_maze_scale(tilt_view);
+    reset_scene_slots();
+    panel_text(232,36,tilt_view ? "VIEW: TILT " : "VIEW: FIXED");
 
     int px = left + cell_size / 2, py = top + rows * cell_size - cell_size / 2;
     Ball ball = {px * UNIT, py * UNIT, 0, 0};
@@ -475,9 +522,10 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
     const uint32_t begin = *timer;
     load_us = begin - selected_at;
     clock_text(screen_w - 156, 40, "LOAD", load_us);
-    uint32_t tick = begin, frame = begin, last_sample = begin;
-    uint32_t last_sound = begin - IMPACT_US;
-    int tx = 0, ty = 0;
+    uint32_t frame = begin;
+    Motion motion = {.race=race,.ball=&ball,.physics=&physics,.zero_x=zero_x,.zero_y=zero_y,
+                     .sequence=sequence,.begin=begin,.tick=begin,.last_sample=begin,
+                     .last_sound=begin-IMPACT_US,.result=RUNNING};
     bool tuning_changed = false;
     RoundResult result = RUNNING;
     while (am_graphics_ok()) {
@@ -486,28 +534,18 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
         if (action != KEEP_PLAYING) return action;
         if (result != RUNNING) continue;
         if (tune(&physics, key)) tuning_changed = true;
+        if ((key == 'v' || key == 'V') && screen_w >= 800) {
+            tilt_view = !tilt_view;
+            panel_text(232,36,tilt_view ? "VIEW: TILT " : "VIEW: FIXED");
+        }
 
-        int x, y;
+        advance_motion(&motion);
         uint32_t now = *timer;
-        if (sample(&sequence, &x, &y)) {
-            tx = (3 * tx + clamp(zero_y - y, -2000, 2000)) / 4;
-            ty = (3 * ty + clamp(x - zero_x, -2000, 2000)) / 4;
-            last_sample = now;
-        }
-        if (now - last_sample > 200000u) tx = ty = 0;
-        if (now - tick > 12u * STEP_US) tick = now - 12u * STEP_US;
-        while (now - tick >= STEP_US) {
-            unsigned impact = move(&ball, tx, ty, &physics);
-            tick += STEP_US;
-            record_point(race->attempt, tick - begin, ball_point(&ball));
-            impact_sound(impact, race->challenge, now, &last_sound);
-            result = round_result(&ball, impact, race->challenge);
-            if (result == CLEARED) audio_game_effect(SFX_WIN);
-            if (result != RUNNING) break;
-        }
-
-        if (result != RUNNING || now - frame >= FRAME_US) {
-            uint32_t elapsed = (result == RUNNING ? now : tick) - begin;
+        uint32_t interval = race->level==0 && tilt_view ? 16667u : FRAME_US;
+        result = motion.result;
+        if (result != RUNNING || now - frame >= interval) {
+            uint32_t elapsed = (result == RUNNING ? now : motion.tick) - begin;
+            int x,y;
             x = ball.x / UNIT;
             y = ball.y / UNIT;
             bool moved = x != px || y != py;
@@ -515,7 +553,27 @@ static RoundAction play(Race *race, int zero_x, int zero_y, uint32_t sequence, u
             if (moved) trail_add(&trail, px, py, frame);
             trail_expire(&trail, now);
             uint32_t draw_started = *timer;
-            draw_scene(&ball, &trail, now, ghost ? &ghost_pos : NULL, false);
+            roll = camera_follow(roll, tilt_view ? motion.tx : 0);
+            pitch = camera_follow(pitch, tilt_view ? motion.ty : 0);
+            int next_roll = tilt_view ? camera_angle(roll) : 0;
+            int next_pitch = tilt_view ? camera_angle(pitch) : 0;
+            int next_scale = tilt_view ? 2 : 1;
+            bool switch_view = next_scale != pixel_scale;
+            bool redraw = switch_view || next_roll != scene_roll || next_pitch != scene_pitch;
+            if (switch_view) {
+                am_graphics_maze_scale(tilt_view);
+                reset_scene_slots();
+            }
+            scene_roll = next_roll;
+            scene_pitch = next_pitch;
+            pixel_scale = next_scale;
+            scene_slice = advance_motion;
+            scene_slice_context = &motion;
+            draw_scene(&ball, &trail, now, ghost ? &ghost_pos : NULL, redraw);
+            scene_slice = NULL;
+            scene_slice_context = NULL;
+            result = motion.result;
+            if (result != RUNNING) elapsed = motion.tick - begin;
             uint32_t draw_us = *timer - draw_started;
             if (draw_us > peak_draw_us) peak_draw_us = draw_us;
             px = x; py = y;

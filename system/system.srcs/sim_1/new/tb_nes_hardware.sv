@@ -43,13 +43,22 @@ module tb_nes_hardware;
             raster_pixels<=raster_pixels+1;
             if(dut.read_addr>=16384) tail_reads<=tail_reads+1;
         end
-        if(dut.image_q && $isunknown(rgb)) $fatal(1,"Undefined visible RGB");
+        if(!pixel_reset && dut.image_q && $isunknown(rgb)) $fatal(1,"Undefined visible RGB");
         if(active && dut.dot) begin
             if(dut.sample<audio_min) audio_min<=dut.sample;
             if(dut.sample>audio_max) audio_max<=dut.sample;
         end
     end
     initial begin
+        force dut.image_q=1'b1;
+        force dut.color_index=6'h21;
+        #1;
+        if(rgb!==12'h3bf) $fatal(1,"Incorrect blue RGB444 palette output: %h",rgb);
+        force dut.color_index=6'h16;
+        #1;
+        if(rgb!==12'hf30) $fatal(1,"Incorrect red RGB444 palette output: %h",rgb);
+        release dut.color_index;
+        release dut.image_q;
         repeat(8) @(negedge sys_clk);
         sys_reset=0;pixel_reset=0;
         // Original synthetic program: work RAM marker, controller read,
