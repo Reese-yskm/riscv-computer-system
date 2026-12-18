@@ -1,0 +1,2 @@
+# Preserve published artifacts byte-for-byte for SHA256SUMS on every platform.
+/release/nes/* -text
