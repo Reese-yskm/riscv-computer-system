@@ -38,15 +38,15 @@
       "word_data_sha256": "b1aee13e1803cf3f72c265337d7be6ff9d71ed2e21fce0c637b03aa9f398d02b"
     }
   ],
-  "bitstream_updated": false,
+  "bitstream_updated": true,
   "hardware_synthesized": true,
   "hardware_tested_on_board": false,
-  "note": "Paired MEM adds direct desktop Mario entry and graphical handoff. Existing hardware NROM bitstream supports loading these MEM via UART.",
+  "note": "Published NROM bitstream generated on 2026-12-18 embeds the paired MEM for desktop Mario and clean terminal transitions. Board validation of this artifact remains pending.",
   "host_tests": {
     "console_checks": 8354,
     "result": "PASS"
   },
-  "project_check": "RV32IM build, 8354 console checks, desktop NES lifecycle and repeated exit, missing/invalid cartridge cases, and all 25 five-item menu transitions with framebuffer guards passed. This software update awaits board validation. Mocked-MMIO desktop menu -> Mario -> desktop -> fresh terminal passed with framebuffer-before-NES-stop and hidden-character-clear ordering assertions.",
+  "project_check": "RV32IM build, 8354 console checks, desktop NES lifecycle and repeated exit, missing/invalid cartridge cases, and all 25 five-item menu transitions with framebuffer guards passed. This software update awaits board validation. Mocked-MMIO desktop menu -> Mario -> desktop -> fresh terminal passed with framebuffer-before-NES-stop and hidden-character-clear ordering assertions. Vivado 2020.2 rebuilt c43b102 hardware and paired MEM on 2026-12-18, bitgen completed successfully, setup/hold constraints met, zero routing errors.",
   "published_bitstream": {
     "path": "bitstreams/system_top.bit",
     "sha256": "9f300223e321910f40d2a14337411d0c9895abfe4636673cfc2710ac314d71c8",
@@ -67,17 +67,18 @@
   },
   "current_bitstream": {
     "path": "release/nes/MyOS_NROM.bit",
-    "sha256": "19561e26178a1c70aa9aa3b79d8c5ad6435697766b2be0c9c4dd48fb98f09060",
+    "sha256": "b0960faeefb62a4b503363af8fdcf2b459df5f4413206e4b3db015c9a04a470e",
     "ltx_path": "release/nes/MyOS_NROM.ltx",
     "ltx_sha256": "737383421116f4032346b6c089e92f73eb4eeaaf29f2a71d288a9cc6ab8d2e20",
+    "generated_at": "2026-12-18T12:53:10+08:00",
+    "source_commit": "c43b102f9ff16994e6832f9b65c7657bc829e423",
     "setup_wns_ns": 0.922,
     "hold_whs_ns": 0.021,
     "routing_errors": 0,
-    "block_ram_tiles_used": 134.0,
+    "block_ram_tiles_used": 134,
     "block_ram_tiles_available": 135,
     "tested_on_board": false,
-    "board_validation_note": "The team confirmed that hardware Mario loaded and ran on the board. The board test did not record the bitstream SHA-256, so this exact artifact was not independently identified.",
-    "firmware_matches_current_source": false
+    "firmware_matches_current_source": true
   },
   "previous_maze_av": {
     "path": "bitstreams/MyOS_Maze_AV.bit",
@@ -88,6 +89,20 @@
     "hold_whs_ns": 0.012,
     "routing_errors": 0,
     "tested_on_board": false,
+    "firmware_matches_current_source": false
+  },
+  "previous_nrom": {
+    "path": "release/nes/MyOS_NROM.bit",
+    "sha256": "19561e26178a1c70aa9aa3b79d8c5ad6435697766b2be0c9c4dd48fb98f09060",
+    "ltx_path": "release/nes/MyOS_NROM.ltx",
+    "ltx_sha256": "737383421116f4032346b6c089e92f73eb4eeaaf29f2a71d288a9cc6ab8d2e20",
+    "setup_wns_ns": 0.922,
+    "hold_whs_ns": 0.021,
+    "routing_errors": 0,
+    "block_ram_tiles_used": 134.0,
+    "block_ram_tiles_available": 135,
+    "tested_on_board": false,
+    "board_validation_note": "The team confirmed that hardware Mario loaded and ran on the board. The board test did not record the bitstream SHA-256, so this exact artifact was not independently identified.",
     "firmware_matches_current_source": false
   }
 }

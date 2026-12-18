@@ -24,11 +24,11 @@
 
 ## 上板
 
-1. 新克隆仓库时，先[从源码构建](#从源码构建)，生成 `release/nes/MyOS_NROM.bit` 和配套的 `MyOS_NROM.ltx`。
+1. 使用已发布的 [MyOS_NROM.bit](release/nes/MyOS_NROM.bit) 和配套 [MyOS_NROM.ltx](release/nes/MyOS_NROM.ltx)，或[从源码构建](#从源码构建)。2026-12-18 发布位流已嵌入桌面 Mario 入口和配套 MEM。
 2. 接好开发板、USB-JTAG 和 VGA。用 Vivado 2020.2 Hardware Manager 烧录位流，并指定同次构建的探针文件。
 3. 将 SW14 拨到 **0** 正常启动。SW15 拨到 **0** 使用板上键盘，拨到 **1** 使用串口输入。音频从 J8 输出。MyOS 启动后进入图形桌面。
 
-> `release/nes/` 是本机构建目录，新克隆的仓库可用源码、配套 MEM 和构建脚本生成这对文件。前期位流对应各自的功能与固件版本，见[历史位流说明](bitstreams/README.md)。
+> `release/nes/` 已包含当前演示位流、探针、实现报告和 SHA256SUMS，也可用源码、配套 MEM 和构建脚本重新生成。前期位流对应各自的功能与固件版本，见[历史位流说明](bitstreams/README.md)。
 
 | 展示项目 | 操作 |
 | --- | --- |
@@ -36,7 +36,7 @@
 | 3D 体感迷宫 | `maze`，选难度与规则，放平校准后倾斜板卡；`R` 同图重赛，`N` 换图 |
 | 打字游戏 | `type`，选 1–3 档速度，按对应字母；`Esc` 退出 |
 | 开场与动态壁纸 | 在 Vivado Tcl Console 执行 `source {你的仓库路径/tools/boot/load.tcl}`；资源就绪后输入 `boot` 或按 BTND |
-| Mario | 加载本地支持的卡带，再在 MyOS 输入 `mario` |
+| Mario | 加载本地支持的卡带，桌面选择 MARIO 直接进入，或在终端输入 `mario` |
 
 ### 硬件 Mario 加载
 
@@ -47,7 +47,7 @@ set ::myos_nes_rom {D:/path/to/your-cartridge.nes}
 source {D:/path/to/riscv-computer-system/software/mario/load_nes.tcl}
 ~~~
 
-看到 `NROM cartridge ready` 后，在 MyOS 的 Terminal 输入 `mario`。Enter 开始，方向键或 WASD 移动，J／Z／空格跳跃，K／X 加速，Esc／Q 退出。支持 iNES 1.0 Mapper 0、16 或 32 KiB PRG、8 KiB CHR、无 trainer。断电或重新配置 FPGA 后，需重新加载 DDR 资源。 [NROM 上板说明](software/mario/README-NROM.md)
+看到 `NROM cartridge ready` 后，桌面选择 MARIO，或在 Terminal 输入 `mario`。Enter 开始，方向键或 WASD 移动，J／Z／空格跳跃，K／X 加速，Esc／Q 退出。支持 iNES 1.0 Mapper 0、16 或 32 KiB PRG、8 KiB CHR、无 trainer。断电或重新配置 FPGA 后，需重新加载 DDR 资源。 [NROM 上板说明](software/mario/README-NROM.md)
 
 硬件版由 FPGA 核心执行 NES 游戏，MyOS 负责加载和控制。旧软件版的性能瓶颈、BRAM 超额与 CHR 跨时钟问题见 [Mario 为什么能上板、为什么更流畅](#35-mario-为什么能上板为什么更流畅)。
 
