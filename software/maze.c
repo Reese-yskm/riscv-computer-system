@@ -1,3 +1,4 @@
+/* 软件模块 | maze.c | 生成迷宫并推进物理与竞速状态 */
 #include "sys.h"
 #include "nexysa7.h"
 #include <am-graphics.h>
@@ -62,7 +63,7 @@ static uint32_t random_word(uint32_t *state)
     return *state = word;
 }
 
-/* Carve a connected maze with a randomized depth-first traversal. */
+/* 随机深度优先遍历生成连通迷宫。 */
 static void generate(uint32_t state)
 {
     uint16_t stack[MAX_CELLS];
@@ -207,7 +208,7 @@ static int velocity(int v, int tilt, int friction)
 
 static int rebound(int speed, int bounce)
 {
-    /* Full restitution keeps even slow impacts elastic. */
+    /* 完全弹性碰撞使低速撞墙也能反弹。 */
     if (bounce == 100) return -speed;
     return speed > -UNIT/4 && speed < UNIT/4 ? 0 : -speed * bounce / 100;
 }
@@ -217,7 +218,7 @@ static unsigned move(Ball *b, int tx, int ty, const Physics *physics)
     b->vx = velocity(b->vx, tx, physics->friction);
     b->vy = velocity(b->vy, ty, physics->friction);
     unsigned impact = 0;
-    /* Substeps prevent tunnelling and allow sliding on the unblocked axis. */
+    /* 分步推进防止穿墙，并允许沿未受阻方向滑动。 */
     int dx = b->vx, dy = b->vy;
     for (int steps = 4; steps; --steps) {
         int x = dx / steps, y = dy / steps;
@@ -264,7 +265,7 @@ static void record_point(Trace *trace, uint32_t elapsed, Point point)
 {
     if (elapsed > TRACE_LIMIT) return;
     unsigned index = elapsed / TRACE_US;
-    // A delayed frame can skip a sample deadline. Fill up to the current slot.
+    // 绘制延迟可能跨过采样时刻，补齐至当前采样槽。
     while (trace->count <= index) trace->points[trace->count++] = point;
 }
 
@@ -290,7 +291,7 @@ static Point replay_point(const Trace *trace, uint32_t elapsed)
     int offset = (int)(elapsed - begin), duration = (int)(end - begin);
     Point p = {(int16_t)(a.x + (b.x - a.x) * offset / duration),
                (int16_t)(a.y + (b.y - a.y) * offset / duration)};
-    // A straight segment between samples can cut a corner the real ball went around.
+    // 直接连接采样点可能切过小球绕行的墙角。
     return blocked(p.x * UNIT, p.y * UNIT) ? a : p;
 }
 

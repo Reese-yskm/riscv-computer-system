@@ -1,6 +1,7 @@
+// ä»¿çœŸæ¨¡å— | tb_cache_cpu.sv | æ£€æŸ¥ç¼“å­˜å–æŒ‡å’Œè‡ªä¿®æ”¹ä»£ç 
 `timescale 1ns/1ps
-// BRAM Æô¶¯ -> DDR ÔËĞĞ -> ×ÔĞŞ¸Ä´úÂë/FENCE.I -> ·µ»Ø BRAM¡£
-// Í¬Ê±ÑéÖ¤ I/D refill¡¢×Ö½ÚÍ¨µÀ¡¢´æ´¢È·ÈÏÓë¹²Ïí DDR ÖÙ²Ã¡£
+// BRAM å¯åŠ¨ -> DDR è¿è¡Œ -> è‡ªä¿®æ”¹ä»£ç /FENCE.I -> è¿”å› BRAMã€‚
+// åŒæ—¶éªŒè¯ I/D refillã€å­—èŠ‚é€šé“ã€å­˜å‚¨ç¡®è®¤ä¸å…±äº« DDR ä»²è£ã€‚
 module tb_cache_cpu;
 reg clk=0,reset=1;always #10 clk=~clk;
 wire iqv,iqr,isv,isr,ise;wire [31:0] iqa,isd;

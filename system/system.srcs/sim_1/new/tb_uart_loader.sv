@@ -1,11 +1,12 @@
+// ä»¿çœŸæ¨¡å— | tb_uart_loader.sv | éªŒè¯é•œåƒåŠ è½½
 `timescale 1ns / 1ps
 `include "soc_defs.vh"
 
 // ============================================================
-// ¶ÀÁ¢¼ÓÔØÆ÷¼¯³É×Ô¼ì£ºÕæÊµ UART Î»Á÷¡¢»¥Á¬¡¢IMEM¡¢DMEM ºÍ CPU¡£
-// Ö»Ëõ¶Ì¿ª¹ØÏû¶¶£¬´®¿ÚÈÔÎª 50 MHz / 921600 / 8O1¡£
-// ¸²¸ÇÐ´Èë/¶Á»Ø/×ÖË÷Òý¡¢±ß½ç¼°Ö¡´íÎó¡¢´íÎóËø¶¨¡¢ÖØÐÂ¼ÓÔØ¡¢
-// CPU ÖØÐÂÆô¶¯¼°Õý³£ÔËÐÐÊ±³ÌÐòÇøÐ´±£»¤¡£²âÊÔ²»²ÎÓë×ÛºÏ¡£
+// ç‹¬ç«‹åŠ è½½å™¨é›†æˆè‡ªæ£€ï¼šçœŸå®ž UART ä½æµã€äº’è¿žã€IMEMã€DMEM å’Œ CPUã€‚
+// åªç¼©çŸ­å¼€å…³æ¶ˆæŠ–ï¼Œä¸²å£ä»ä¸º 50 MHz / 921600 / 8O1ã€‚
+// è¦†ç›–å†™å…¥/è¯»å›ž/å­—ç´¢å¼•ã€è¾¹ç•ŒåŠå¸§é”™è¯¯ã€é”™è¯¯é”å®šã€é‡æ–°åŠ è½½ã€
+// CPU é‡æ–°å¯åŠ¨åŠæ­£å¸¸è¿è¡Œæ—¶ç¨‹åºåŒºå†™ä¿æŠ¤ã€‚æµ‹è¯•ä¸å‚ä¸Žç»¼åˆã€‚
 // ============================================================
 module tb_uart_loader;
     localparam real BIT_NS=1_000_000_000.0/`SOC_UART_LOAD_BAUD;
@@ -98,7 +99,7 @@ module tb_uart_loader;
         checks++;
         if(ok!==1'b1) begin errors++; if(errors<20) $display("FAIL @ %0t: %s",$time,msg); end
     endtask
-    // ¶ÀÁ¢ PC ½ÓÊÕÆ÷ÔÚÎ»ÖÐÐÄ¼ì²éÆæÐ£ÑéÓëÍ£Ö¹Î»¡£
+    // ç‹¬ç«‹ PC æŽ¥æ”¶å™¨åœ¨ä½ä¸­å¿ƒæ£€æŸ¥å¥‡æ ¡éªŒä¸Žåœæ­¢ä½ã€‚
     initial forever begin
         @(negedge serial_out); #(BIT_NS/2);
         check(serial_out===0,"reply start bit");
@@ -129,7 +130,7 @@ module tb_uart_loader;
             end
         end
         check(done && got==expected,$sformatf("reply '%s', expected '%s'",got,expected));
-        // ½âÂëÆ÷ÔÚÍ£Ö¹Î»ÖÐÐÄÈ¡Ñù£¬µÈ´ýÊ£ÓàÍ£Ö¹Î»ºÍ×´Ì¬ÇÐ»»¡£
+        // è§£ç å™¨åœ¨åœæ­¢ä½ä¸­å¿ƒå–æ ·ï¼Œç­‰å¾…å‰©ä½™åœæ­¢ä½å’ŒçŠ¶æ€åˆ‡æ¢ã€‚
         #(BIT_NS);
     endtask
     task automatic command(input string line,input string expected);
@@ -146,7 +147,7 @@ module tb_uart_loader;
     always @(negedge clk) if(active && !reset)
         check(cpu_reset && !iqv && !cqv,"CPU cannot access memory while loading");
 
-    // ¿ìËÙÐ­ÒéÕæÊµÁ¬Ðø·¢ËÍ£¬Ã¿¿éÖ»µÈÒ»´Î ACK£¬¸²¸ÇÔØºÉÖÐµÄÃüÁî×Ö·û¡£
+    // å¿«é€Ÿåè®®çœŸå®žè¿žç»­å‘é€ï¼Œæ¯å—åªç­‰ä¸€æ¬¡ ACKï¼Œè¦†ç›–è½½è·ä¸­çš„å‘½ä»¤å­—ç¬¦ã€‚
     task automatic block_header(input byte region,input integer index,input integer count);
         send_byte("b",0); send_byte(10,0); send_byte(region,0);
         send_byte(index[7:0],0); send_byte(index[15:8],0);
@@ -162,13 +163,13 @@ module tb_uart_loader;
         expect_line("L");
         $display("CASE: IMEM/DMEM load and word-by-word readback");
         command("r","K"); command("i","K");
-        command("001000b7","K"); // lui x1,0x100£ºDMEM µØÖ·
+        command("001000b7","K"); // lui x1,0x100ï¼šDMEM åœ°å€
         command("0000a103","K"); // lw x2,0(x1)
         command("00100073","K"); // ebreak
         command("@00000000","K");
         command("v","001000b7"); command("v","0000a103"); command("v","00100073");
         command("@00003fff","K"); command("deadbeef","K");
-        command("v","E"); // Ð´¹ý×îºóÒ»¸ö×Ö£¬ÏÂÒ»Ë÷Òý±ØÐë±¨´í
+        command("v","E"); // å†™è¿‡æœ€åŽä¸€ä¸ªå­—ï¼Œä¸‹ä¸€ç´¢å¼•å¿…é¡»æŠ¥é”™
         command("q","E"); check(active,"error prevents run");
         command("r","K"); command("d","K"); command("12345678","K");
         command("@00000000","K"); command("v","12345678");
@@ -178,7 +179,7 @@ module tb_uart_loader;
         command("r","K");
         send_byte("i",1); expect_line("E"); command("q","E");
         command("r","K");
-        // ²¦»Ø 0 ²»×Ô¶¯ÍË³ö£¬²»Ö´ÐÐÕýÔÚ×°ÔØµÄ³ÌÐò¡£
+        // æ‹¨å›ž 0 ä¸è‡ªåŠ¨é€€å‡ºï¼Œä¸æ‰§è¡Œæ­£åœ¨è£…è½½çš„ç¨‹åºã€‚
         select_switch=0; repeat(20) @(negedge clk);
         check(active,"lowering mode switch alone does not run");
         command("q","R"); expect_halt(5,8);
@@ -188,11 +189,11 @@ module tb_uart_loader;
         select_switch=1; expect_line("L");
         command("i","K");
         command("00900093","K"); // addi x1,x0,9
-        command("00102023","K"); // sw x1,0(x0)£ºÔËÐÐÄ£Ê½½ûÖ¹Ð´³ÌÐòÇø
+        command("00102023","K"); // sw x1,0(x0)ï¼šè¿è¡Œæ¨¡å¼ç¦æ­¢å†™ç¨‹åºåŒº
         command("00100073","K");
         command("q","R"); expect_halt(9,4);
         check(imem.ram[0]==32'h00900093,"CPU did not overwrite its program");
-        // SW14 ±£³ÖÎª 1£¬q ºó²»ÄÜÁ¢¼´ÔÙ´Î½øÈë¡£
+        // SW14 ä¿æŒä¸º 1ï¼Œq åŽä¸èƒ½ç«‹å³å†æ¬¡è¿›å…¥ã€‚
         repeat(30) @(negedge clk); check(!active,"no immediate re-entry while switch high");
         select_switch=0; repeat(20) @(negedge clk);
         select_switch=1; expect_line("L");

@@ -1,5 +1,6 @@
+// ç¡¬ä»¶æ¨¡å— | ddr_cache.v | è¿æ¥ç¼“å­˜è¡Œä¸ DDR è®¿é—®é€šé“
 // ============================================================
-// µ¥¸ö I/D Cache ¶Ë¿Ú£»ÈİÁ¿¹Ì¶¨ 4 KiB£¬±£³ÖµÍ BRAM Õ¼ÓÃ¡£
+// å•ä¸ª I/D Cache ç«¯å£ï¼›å®¹é‡å›ºå®š 4 KiBï¼Œä¿æŒä½ BRAM å ç”¨ã€‚
 // ============================================================
 module ddr_cache #(parameter READ_ONLY=0)(input wire clk,reset,invalidate,enabled,
     input wire req_valid, output wire req_ready,

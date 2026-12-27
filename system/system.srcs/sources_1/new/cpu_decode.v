@@ -1,68 +1,69 @@
+// 硬件模块 | cpu_decode.v | 译码指令并生成控制信号
 // ============================================================
-// RV32IM ָ������ģ��
+// RV32IM 指令译码模块
 //
-// ����ԭʵ�� control ģ��Ŀ��Ʊ������������
-// ������߼�����������ˮ��״̬��
+// 基于原实验 control 模块的控制编码进行整理。
+// 纯组合逻辑，不保存流水线状态。
 //
-// ��ǰ֧�֣�
-// LUI��AUIPC��
-// ADDI��SLTI��SLTIU��XORI��ORI��ANDI��SLLI��SRLI��SRAI��
-// ADD��SUB��SLL��SLT��SLTU��XOR��SRL��SRA��OR��AND��
-// JAL��JALR��
-// BEQ��BNE��BLT��BGE��BLTU��BGEU��
-// LB��LH��LW��LBU��LHU��
-// SB��SH��SW��
-// MUL��MULH��MULHSU��MULHU��DIV��DIVU��REM��REMU��
-// FENCE��
-// ECALL��EBREAK ��ʶ��
+// 当前支持：
+// LUI、AUIPC。
+// ADDI、SLTI、SLTIU、XORI、ORI、ANDI、SLLI、SRLI、SRAI。
+// ADD、SUB、SLL、SLT、SLTU、XOR、SRL、SRA、OR、AND。
+// JAL、JALR。
+// BEQ、BNE、BLT、BGE、BLTU、BGEU。
+// LB、LH、LW、LBU、LHU。
+// SB、SH、SW。
+// MUL、MULH、MULHSU、MULHU、DIV、DIVU、REM、REMU。
+// FENCE。
+// ECALL、EBREAK 的识别。
 //
-// ��ǰ��֧�֣�
-// CSR��ѹ��ָ��ȡ�
-// δ֧�ֻ����Ƿ���ָ��ͨ�� illegal ��־���� cpu_core��
-// ��������δ֧��ָ�Ĭ������������ִ�С�
+// 当前不支持：
+// CSR、压缩指令等。
+// 未支持或编码非法的指令通过 illegal 标志交给 cpu_core。
+// 不允许将未支持指令静默当作正常运算执行。
 //
-// ECALL��EBREAK��
-// ֻ��ɷ��࣬�� cpu_core ִֹͣ�в���¼�����Ϣ��
-// ��ǰ��ʵ�� CSR���쳣�����ת���쳣���ػ��ơ�
+// ECALL、EBREAK：
+// 只完成分类，由 cpu_core 停止执行并记录诊断信息。
+// 当前不实现 CSR、异常入口跳转和异常返回机制。
 //
-// FENCE��
-// ���Ϊ�ڴ����ϣ�cpu_core Ӧ����ǰ�ô���ɺ�������ͨ����
-// ���ܽ�ƾ��ģ����������Ϊ�Ѿ�ʵ���ڴ�˳����ơ�
+// FENCE：
+// 标记为内存屏障，cpu_core 应在先前访存完成后允许其通过。
+// 不能仅凭本模块的输出就认为已经实现内存顺序控制。
 //
-// ��Ҫ��
-// ��Щ�����ź�ֻ���ڶ�Ӧ��ˮ�� valid Ϊ 1 ʱ����Ч��
-// ���ݡ�����ˢָ���д�Ĵ����������ô�򴥷�ϵͳ������
+// 重要：
+// 这些控制信号只有在对应流水级 valid 为 1 时才有效。
+// 气泡、被冲刷指令不能写寄存器、发出访存或触发系统操作。
 // ============================================================
 
 module cpu_decode (
-    input  wire [31:0] instr,    // ��ǰ������ָ��
+    input  wire [31:0] instr,    // 当前待译码指令
 
-    output reg [2:0] ExtOP,      // ��������ʽ������ imm_gen
+    output reg [2:0] ExtOP,      // 立即数格式，连接 imm_gen
 
-    output reg       RegWr,      // ָ����Ҫд��ͨ�üĴ���
-    output reg       ALUAsrc,    // ALU A��0 Ϊ rs1��1 Ϊָ�� PC
-    output reg [1:0] ALUBsrc,    // ALU B��00 Ϊ rs2��01 Ϊ��������10 Ϊ 4
-    output reg [3:0] ALUctr,     // ALU �������
+    output reg       RegWr,      // 指令需要写回通用寄存器
+    output reg       ALUAsrc,    // ALU A：0 为 rs1，1 为指令 PC
+    output reg [1:0] ALUBsrc,    // ALU B：00 为 rs2，01 为立即数，10 为 4
+    output reg [3:0] ALUctr,     // ALU 运算编码
 
-    output reg [2:0] Branch,     // ��֧����ת����
+    output reg [2:0] Branch,     // 分支或跳转类型
 
-    output reg       MemtoReg,   // load��ͨ���ô���д��
-    output reg       MemWr,      // store����Ҫд�洢��
-    output reg [2:0] MemOP,      // �ô����ͣ�ʹ��ԭָ�� funct3 ����
+    output reg       MemtoReg,   // load：通过访存结果写回
+    output reg       MemWr,      // store：需要写存储器
+    output reg [2:0] MemOP,      // 访存类型，使用原指令 funct3 编码
 
-    output reg       use_rs1,    // ָ��ʵ��ʹ�� rs1
-    output reg       use_rs2,    // ָ��ʵ��ʹ�� rs2
+    output reg       use_rs1,    // 指令实际使用 rs1
+    output reg       use_rs2,    // 指令实际使用 rs2
 
-    output reg       illegal,    // ָ��δ֧�ֻ����Ƿ�
-    output reg       is_fence,   // FENCE �ڴ����ϱ�־
-    output reg [1:0] system_op,  // 00���ޣ�01��ECALL��10��EBREAK
+    output reg       illegal,    // 指令未支持或编码非法
+    output reg       is_fence,   // FENCE 内存屏障标志
+    output reg [1:0] system_op,  // 00：无；01：ECALL；10：EBREAK
 
-    output reg       is_muldiv,  // RV32M��ʹ�ö����˳�����Ԫ
-    output reg [2:0] muldiv_op   // ԭʼ funct3��000��111 ��Ӧ��������
+    output reg       is_muldiv,  // RV32M：使用独立乘除法单元
+    output reg [2:0] muldiv_op   // 原始 funct3，000～111 对应八种运算
 );
 
     // ========================================================
-    // ָ���ֶ�
+    // 指令字段
     // ========================================================
 
     wire [6:0] opcode;
@@ -74,30 +75,30 @@ module cpu_decode (
     assign funct7 = instr[31:25];
 
     // ========================================================
-    // ���Ʊ���
+    // 控制编码
     //
-    // Branch��
-    // 000������ת
-    // 001��JAL
-    // 010��JALR
-    // 100�������ת
-    // 101��������ת
-    // 110��С����ת
-    // 111�����ڵ�����ת
+    // Branch：
+    // 000：不跳转
+    // 001：JAL
+    // 010：JALR
+    // 100：相等跳转
+    // 101：不等跳转
+    // 110：小于跳转
+    // 111：大于等于跳转
     //
-    // �з��š��޷��ŷ�֧�� ALUctr ѡ��ȽϷ�ʽ��
+    // 有符号、无符号分支由 ALUctr 选择比较方式。
     //
-    // MemOP��
-    // 000��LB / SB
-    // 001��LH / SH
-    // 010��LW / SW
-    // 100��LBU
-    // 101��LHU
+    // MemOP：
+    // 000：LB / SB
+    // 001：LH / SH
+    // 010：LW / SW
+    // 100：LBU
+    // 101：LHU
     // ========================================================
 
     always @(*) begin
-        // Ĭ���޸����ã�����ָ����Ϊ�Ƿ���
-        // ֻ����ȷƥ��֧�ֵı��룬����� illegal��
+        // 默认无副作用，并将指令判为非法。
+        // 只有明确匹配支持的编码，才清除 illegal。
         ExtOP    = 3'b000;
         RegWr    = 1'b0;
         ALUAsrc  = 1'b0;
@@ -147,7 +148,7 @@ module cpu_decode (
             end
 
             // =================================================
-            // ����������
+            // 立即数运算
             // =================================================
 
             7'b0010011: begin
@@ -207,19 +208,19 @@ module cpu_decode (
                             end
 
                             default: begin
-                                // ���ַǷ�ָ���־��
+                                // 保持非法指令标志。
                             end
                         endcase
                     end
 
                     default: begin
-                        // ���ַǷ�ָ���־��
+                        // 保持非法指令标志。
                     end
                 endcase
             end
 
             // =================================================
-            // �Ĵ�������
+            // 寄存器运算
             // =================================================
 
             7'b0110011: begin
@@ -227,8 +228,8 @@ module cpu_decode (
                 use_rs1 = 1'b1;
                 use_rs2 = 1'b1;
 
-                // M ��չ��������ͨ ALU ���롣
-                // ���� funct3 ����Ч������� cpu_core ѡ��
+                // M 扩展独立于普通 ALU 编码。
+                // 八种 funct3 都有效，结果由 cpu_core 选择。
                 if (funct7 == 7'b0000001) begin
                     illegal   = 1'b0;
                     is_muldiv = 1'b1;
@@ -287,7 +288,7 @@ module cpu_decode (
                         end
 
                         default: begin
-                            // ����δ֧�ֵļĴ���������롣
+                            // 其他未支持的寄存器运算编码。
                         end
                     endcase
                 end
@@ -295,8 +296,8 @@ module cpu_decode (
 
             // =================================================
             // JAL
-            // ALU ���� PC + 4��д�� rd��
-            // ��תĿ����ִ�н׶����м��� PC + imm��
+            // ALU 计算 PC + 4，写入 rd。
+            // 跳转目标由执行阶段另行计算 PC + imm。
             // =================================================
 
             7'b1101111: begin
@@ -312,7 +313,7 @@ module cpu_decode (
 
             // =================================================
             // JALR
-            // ��תĿ��Ϊ (rs1 + imm) & ~1��
+            // 跳转目标为 (rs1 + imm) & ~1。
             // =================================================
 
             7'b1100111: begin
@@ -330,7 +331,7 @@ module cpu_decode (
             end
 
             // =================================================
-            // ������֧
+            // 条件分支
             // =================================================
 
             7'b1100011: begin
@@ -374,14 +375,14 @@ module cpu_decode (
                     end
 
                     default: begin
-                        // ���ַǷ�ָ���־��
+                        // 保持非法指令标志。
                     end
                 endcase
             end
 
             // =================================================
             // Load
-            // ALU ���� rs1 + imm��
+            // ALU 计算 rs1 + imm。
             // =================================================
 
             7'b0000011: begin
@@ -403,14 +404,14 @@ module cpu_decode (
                     end
 
                     default: begin
-                        // ���ַǷ�ָ���־��
+                        // 保持非法指令标志。
                     end
                 endcase
             end
 
             // =================================================
             // Store
-            // ALU ���� rs1 + imm��rs2 �ṩд�����ݡ�
+            // ALU 计算 rs1 + imm，rs2 提供写入数据。
             // =================================================
 
             7'b0100011: begin
@@ -431,14 +432,14 @@ module cpu_decode (
                     end
 
                     default: begin
-                        // ���ַǷ�ָ���־��
+                        // 保持非法指令标志。
                     end
                 endcase
             end
 
             // =================================================
             // FENCE
-            // FENCE.I �� cpu_core ͬ��ʧЧ I-Cache ������ȡ��һ��ָ�
+            // FENCE.I 由 cpu_core 同步失效 I-Cache 并重新取下一条指令。
             // =================================================
 
             7'b0001111: begin
@@ -449,8 +450,8 @@ module cpu_decode (
             end
 
             // =================================================
-            // ϵͳָ�����
-            // ��ǰֻʶ�� ECALL��EBREAK��
+            // 系统指令分类
+            // 当前只识别 ECALL、EBREAK。
             // =================================================
 
             7'b1110011: begin
@@ -465,12 +466,12 @@ module cpu_decode (
             end
 
             default: begin
-                // ��֧�ֵ� opcode ���� illegal = 1��
+                // 不支持的 opcode 保持 illegal = 1。
             end
         endcase
 
-        // �Ƿ�ָ��ر����п��ܲ��������õĿ��ơ�
-        // cpu_core ������� illegal ֹͣ���������
+        // 非法指令关闭所有可能产生副作用的控制。
+        // cpu_core 仍须根据 illegal 停止并报告错误。
         if (illegal) begin
             RegWr     = 1'b0;
             MemtoReg  = 1'b0;

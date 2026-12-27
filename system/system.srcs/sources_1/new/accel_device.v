@@ -1,6 +1,7 @@
+// 硬件模块 | accel_device.v | 采集加速度并锁存三轴样本
 `timescale 1ns/1ps
 
-// ADXL362 on Nexys A7. sample_valid pulses after a complete XYZ sample.
+// 完整接收三轴样本后，sample_valid 脉冲有效。
 module accel_device #(
     parameter integer CLOCK_HZ = 100_000_000,
     parameter integer SPI_HZ = 1_000_000
@@ -105,7 +106,7 @@ module accel_device #(
                         MEASURE: state <= POLL_WAIT;
                         READ_STATUS: state <= received[0] ? READ_XYZ : POLL_WAIT;
                         READ_XYZ: begin
-                            // Each axis is a signed 12-bit word, low byte first.
+                            // 各轴为有符号 12 位数，低字节在前。
                             accel_x <= {{4{received[35]}}, received[35:32], received[47:40]};
                             accel_y <= {{4{received[19]}}, received[19:16], received[31:24]};
                             accel_z <= {{4{received[3]}}, received[3:0], received[15:8]};
@@ -120,7 +121,7 @@ module accel_device #(
     end
 endmodule
 
-// SPI Mode 0, MSB first. Keep CS low through the whole command and reply.
+// SPI 模式 0，高位先行，命令与回复期间保持片选为低。
 module accel_spi #(
     parameter integer HALF_PERIOD = 50
 ) (

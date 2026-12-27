@@ -1,7 +1,8 @@
+// 硬件模块 | boot_player.v | 按媒体包更新帧槽并输出 PCM
 // ============================================================
-// MyOS ����ר�õ� DDR ���д������һ�� 512 �ֽڰ�ǡ��һ�ζ�ͻ����
-// ÿ��ͷ�� [29:24] ��������[20:3] ��Ŀ��֡��ƫ�ƣ�8 �ֽ�Ϊ��λ����
-// ���ݲ�����������С�0 ������һ����FFFFFFFF ������֡��
+// MyOS 开场专用的 DDR 差分写入器。一个 512 字节包恰好一次读突发。
+// 每段头部 [29:24] 是拍数，[20:3] 是目标帧内偏移（8 字节为单位）。
+// 数据不跨包、不跨行。0 跳到下一包，FFFFFFFF 结束本帧。
 // ============================================================
 module boot_player(
     input wire clk,reset,start,
@@ -91,7 +92,7 @@ module boot_player(
             RESP: if(bvalid) begin
                 if(|bresp) begin fault<=1;state<=IDLE;end
                 else if(fill) begin
-                    // Four 400-byte bursts per 2048-byte row, no 4 KiB crossings.
+                    // 每行跨度 2048 字节，分四次突发写入，每次 400 字节，避免跨越 4 KiB 边界。
                     if(fill_burst!=3) begin
                         fill_burst<=fill_burst+1'b1;
                         awaddr<=awaddr+400;left<=50;state<=AW;
@@ -110,8 +111,8 @@ module boot_player(
     end
 endmodule
 
-// ������ 44.1 kHz������һ��ѹ������С���з���������
-// ���ۼ�����������ʹ�ܣ��ն�������е㣬���ظ����һ��������
+// 单声道 44.1 kHz，软件一次压入两个小端有符号样本。
+// 用累加器产生采样使能；空队列输出中点，不重复最后一个样本。
 module boot_pcm(
     input wire clk,reset,push,control,input wire [31:0] data,
     output wire full,output reg running,underrun,output reg [31:0] played,

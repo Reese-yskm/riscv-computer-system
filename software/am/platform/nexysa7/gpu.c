@@ -1,3 +1,4 @@
+/* 软件模块 | gpu.c | 实现 AM 图形输出 */
 #include "nexysa7.h"
 #include "sys.h"
 #include "ddr_video.h"

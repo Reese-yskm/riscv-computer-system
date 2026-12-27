@@ -1,13 +1,14 @@
+/* 软件模块 | mario.c | 管理卡带加载、游戏输入和返回 */
 #include "sys.h"
 #include "ddr_video.h"
 #include "mario/api.h"
 #include <am-graphics.h>
 #include "am/include/nexysa7.h"
 
-/* DDR application entry, AM input and direct two-slot graphics.
- * The module owns 0x86000000..0x867fffff while running.
- * Native 256x240 output is displayed at exact 2x scale in 800x600.
- * Each source pixel becomes one 32-bit pair on two screen lines. */
+/* DDR 应用入口，接收 AM 输入并使用双帧槽。
+ * 运行时独占 0x86000000 至 0x867fffff。
+ * 将 256×240 画面放大两倍，居中显示在 800×600 屏幕上。
+ * 每个源像素在两行中各写入一对像素。 */
 static volatile uint32_t *const video=(volatile uint32_t *)DDR_VIDEO_BASE;
 static unsigned target;
 static int visible;
@@ -61,8 +62,8 @@ static int clear_slot(unsigned slot)
     return !(video[17]&2u);
 }
 
-/* Hardware NROM launches use a separately loaded iNES image. Keep the
- * existing software emulator available on earlier bitstreams. */
+/* 硬件 NROM 使用单独加载的 iNES 镜像。
+ * 早期位流仍可使用软件模拟器。 */
 enum { NES_STATUS=0x74/4, NES_CONTROL=0x78/4, NES_UPLOAD=0x7c/4, NES_PAD=0x80/4 };
 static unsigned nes_button(int key)
 {
@@ -128,7 +129,7 @@ static int nes_try_run(int desktop)
         }
     }
     if(desktop) {
-        /* Keep the game or the original desktop visible until menu commits. */
+        /* 菜单提交前保留游戏或原桌面画面。 */
         video[NES_PAD]=0;
         keyboard_reset_state();
         return timed_out?-1:1;
@@ -176,7 +177,7 @@ void mario_run(unsigned interval)
     if(!am_graphics_end()) goto restore;
     target=0;visible=0;
     video[4]=DDR_VIDEO_DEFAULT_FB;video[8]=DDR_VIDEO_DEFAULT_FB+DDR_VIDEO_SLOT_BYTES;
-    /* Clear the two borders once. Module first frames cover the game rectangle. */
+    /* 仅清理两侧边框，游戏首帧会覆盖游戏区域。 */
     if(video[17]&64u) {
         if(!clear_slot(0) || !clear_slot(1)) goto restore;
     } else for(unsigned s=0;s<2;s++) {

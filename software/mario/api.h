@@ -1,3 +1,4 @@
+/* 软件模块 | api.h | 声明应用与固件之间的调用接口 */
 #ifndef MYOS_MARIO_API_H
 #define MYOS_MARIO_API_H
 #include <am.h>
@@ -5,8 +6,8 @@
 #define MARIO_IMAGE 0x86000000u
 #define MARIO_LIMIT 0x86800000u
 #define MARIO_HEADER 0x87f02000u
-/* Shared-address-space synchronous call. The app has its own DDR stack.
- * Function pointers are supplied by current firmware, never embedded addresses. */
+/* 同步调用共享地址空间，应用使用独立的 DDR 栈。
+ * 函数指针由当前固件传入，避免固化地址。 */
 typedef struct {
     uint32_t version;
     uint32_t (*time_us)(void);

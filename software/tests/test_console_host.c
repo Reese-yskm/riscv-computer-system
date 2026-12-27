@@ -1,5 +1,6 @@
-/* Linux/WSL host-only test: simulated MMIO pages, UART capture.
- * Tests actual shell.c/sys.c; does not run FPGA RTL or open a serial port. */
+/* 仿真模块 | test_console_host.c | 验证终端命令与模拟设备 */
+/* 在 Linux 或 WSL 下模拟设备寄存器页并捕获串口输出。
+ * 直接调用 shell.c 和 sys.c，无需 FPGA 或串口。 */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <stdio.h>
@@ -183,7 +184,7 @@ int main(void)
         check(!strcmp(result.error,"expression nesting too deep"));
     }
 
-    /* Newline at row 29 scrolls both planes by one row. */
+    /* 第 29 行换行时两个显示平面同步滚动一行。 */
     captured_count=0;
     vga_init();
     for(i=0;i<30;i++) {
@@ -200,7 +201,7 @@ int main(void)
     check(chars[29u*128u]==' ' && attrs[29u*128u]==CONSOLE_RED);
     console_set_color(CONSOLE_WHITE); vga_putch('2');
     check(chars[29u*128u]=='2' && attrs[29u*128u]==CONSOLE_WHITE);
-    /* Auto-wrap at 70 columns and erasing across a row retain attributes. */
+    /* 检查 70 列自动换行和跨行删除后的属性。 */
     vga_init(); console_set_color(CONSOLE_CYAN);
     for(i=0;i<70;i++) vga_putch('x');
     check(*(volatile uint32_t *)DISP_CURSOR_ROW==1);

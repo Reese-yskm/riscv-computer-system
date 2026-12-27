@@ -1,3 +1,4 @@
+/* 软件模块 | ddr_video.h | 定义帧槽和显示控制接口 */
 #ifndef DDR_VIDEO_H
 #define DDR_VIDEO_H
 

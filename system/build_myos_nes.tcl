@@ -1,5 +1,5 @@
 set here [file dirname [file normalize [info script]]]
-set output [file normalize "$here/../release/nes"]
+set output [file normalize "$here/../release/local-build"]
 if {[info exists ::env(MYOS_BITSTREAM_OUTPUT)] && $::env(MYOS_BITSTREAM_OUTPUT) ne ""} {
     set output [file normalize $::env(MYOS_BITSTREAM_OUTPUT)]
 }
@@ -17,6 +17,6 @@ report_utilization -file "$output/utilization.rpt"
 if {[llength [get_timing_paths -delay_type min_max -slack_lesser_than 0 -max_paths 1]]} {
     error "Negative timing slack. See $output/timing.rpt."
 }
-write_bitstream -force "$output/MyOS_NROM.bit"
-write_debug_probes -force "$output/MyOS_NROM.ltx"
-puts "MyOS hardware NROM bitstream ready in $output"
+write_bitstream -force "$output/MyOS_NexysA7_100T.bit"
+write_debug_probes -force "$output/MyOS_NexysA7_100T.ltx"
+puts "MyOS bitstream ready in $output"

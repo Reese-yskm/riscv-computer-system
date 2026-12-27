@@ -1,3 +1,4 @@
+/* 软件模块 | sys.c | 封装系统设备与终端接口 */
 #include "sys.h"
 
 static volatile unsigned char * const vram=(volatile unsigned char *)VGA_START;
@@ -150,7 +151,7 @@ int calc_fib(int n)
     return b;
 }
 
-/* Compiler helper routines for RV32I (no M extension). */
+/* 供无 M 扩展的 RV32I 编译器使用的辅助函数。 */
 unsigned int __mulsi3(unsigned int a,unsigned int b)
 {
     unsigned int r=0;

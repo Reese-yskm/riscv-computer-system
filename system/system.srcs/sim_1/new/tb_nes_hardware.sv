@@ -1,3 +1,4 @@
+// 仿真模块 | tb_nes_hardware.sv | 用合成卡带检查输入、音视频和退出
 `timescale 1ns/1ps
 module tb_nes_hardware;
     reg sys_clk=0,pixel_clk=0,sys_reset=1,pixel_reset=1;
@@ -61,8 +62,8 @@ module tb_nes_hardware;
         release dut.image_q;
         repeat(8) @(negedge sys_clk);
         sys_reset=0;pixel_reset=0;
-        // Original synthetic program: work RAM marker, controller read,
-        // pulse channel tone, and a self-loop.
+        // 原创测试程序写入 RAM 标记、读取手柄，
+        // 驱动脉冲通道后进入自循环。
         upload(0,8'ha9);upload(1,8'ha5);upload(2,8'h85);upload(3,8'h00);
         upload(4,8'ha9);upload(5,8'h01);upload(6,8'h8d);upload(7,8'h16);upload(8,8'h40);
         upload(9,8'ha9);upload(10,8'h00);upload(11,8'h8d);upload(12,8'h16);upload(13,8'h40);

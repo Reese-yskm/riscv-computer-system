@@ -1,3 +1,4 @@
+/* 软件模块 | apps.c | 管理 AM 应用调用 */
 #include "nexysa7.h"
 #include "sys.h"
 #include "cache.h"

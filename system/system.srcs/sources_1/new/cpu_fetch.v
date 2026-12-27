@@ -1,34 +1,35 @@
+// 硬件模块 | cpu_fetch.v | 预取指令并处理重定向
 `include "soc_defs.vh"
 
-// Two-entry instruction queue with one outstanding memory request.
+// 指令队列容量为两条，最多一笔未完成的访存请求。
 module cpu_fetch (
     input  wire        clk,
     input  wire        reset,
 
     // ========================================================
-    // CPU ǰ�˿���
+    // CPU 前端控制
     // ========================================================
 
-    input  wire        fetch_enable,  // ������ʼ��һ��ȡָ
+    input  wire        fetch_enable,  // 允许开始下一次取指
 
-    input  wire        redirect_valid, // ��Ч��ת�ض���
-    input  wire [31:0] redirect_pc,   // �µ�ȡָ��ַ
+    input  wire        redirect_valid, // 有效跳转重定向
+    input  wire [31:0] redirect_pc,   // 新的取指地址
 
     // ========================================================
-    // ���� ID �׶ε�ָ��ӿ�
-    // instr_valid && instr_ready ʱ����һ��ָ�
+    // 送往 ID 阶段的指令接口
+    // instr_valid && instr_ready 时交付一条指令。
     // ========================================================
 
     output wire        instr_valid,
     input  wire        instr_ready,
-    output wire [31:0] instr_pc,      // ��ָ���Ӧ�� PC
-    output wire [31:0] instr_data,    // 32 λָ��
-    output wire        instr_error,   // ����ȡָʧ��
-    output wire [1:0]  instr_fault,   // ȡָ�������
+    output wire [31:0] instr_pc,      // 与指令对应的 PC
+    output wire [31:0] instr_data,    // 32 位指令
+    output wire        instr_error,   // 本次取指失败
+    output wire [1:0]  instr_fault,   // 取指错误分类
 
     // ========================================================
-    // ����洢��ȡָ����˿�
-    // ��ϵͳȡָ·������ BRAM �� DDR I-Cache��
+    // 程序存储器取指请求端口
+    // 经系统取指路由连接 BRAM 或 DDR I-Cache。
     // ========================================================
 
     output wire        imem_req_valid,
@@ -36,8 +37,8 @@ module cpu_fetch (
     output wire [31:0] imem_req_addr,
 
     // ========================================================
-    // ����洢��ȡָ��Ӧ�˿�
-    // ��ϵͳȡָ·�ɷ��� BRAM �� DDR I-Cache ��Ӧ��
+    // 程序存储器取指响应端口
+    // 由系统取指路由返回 BRAM 或 DDR I-Cache 响应。
     // ========================================================
 
     input  wire        imem_rsp_valid,
@@ -65,9 +66,9 @@ module cpu_fetch (
     wire push_response=response && !response_discard && !redirect_valid;
     wire push=push_response || misaligned;
 
-    // The queue reserves a slot for every outstanding response. On a BRAM
-    // hit, ID can pop, BRAM can return a word, and a new request can all
-    // advance on the same edge.
+    // 每笔未完成的请求预留一个队列位置。
+    // 命中 BRAM 时，译码取走指令、存储器返回数据和发起新请求
+    // 可在同一时钟沿完成。
     assign imem_req_valid=!reset && (held || (start && !misaligned));
     assign imem_req_addr=held?held_pc:next_pc;
     assign imem_rsp_ready=!reset && in_flight;
@@ -89,7 +90,7 @@ module cpu_fetch (
             else if(misaligned || (sent && !(held && held_discard)))
                 next_pc<=next_pc+32'd4;
 
-            // Once asserted, retain the address until ready, even on redirect.
+            // 请求发出后，即使重定向也保持地址直到对端就绪。
             if(sent) held<=0;
             else if(imem_req_valid && !held) begin
                 held<=1;held_pc<=next_pc;held_discard<=0;

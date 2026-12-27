@@ -1,4 +1,5 @@
-/* Host-only C tests: MMIO pages and scripted input, no FPGA or RTL. */
+/* 仿真模块 | test_am_host.c | 验证 AM 应用与设备适配 */
+/* 在主机上用模拟寄存器和脚本输入测试 AM。 */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -257,8 +258,8 @@ static void test_ddr_backend(void)
         CHECK(*(volatile uint32_t *)DISP_CURSOR_ROW==expected_row && *(volatile uint32_t *)DISP_CURSOR_COL==expected_col);
         CHECK(*(volatile uint32_t *)DISP_CURSOR_CTRL==(DISP_CURSOR_ENABLE|DISP_CURSOR_BLINK));
     }
-    /* Desktop launch has no speed selection, and the hidden text layer
-     * stays blank until the caller restores it behind the desktop. */
+    /* 桌面直接启动时跳过速度选择，隐藏字符层保持空白，
+     * 直到调用方在桌面背后恢复该层。 */
     console_app_save_and_hide();
     CHECK(*(volatile uint32_t *)DISP_CURSOR_CTRL==0);
     unsigned int presents_before=video_presents;
@@ -368,7 +369,7 @@ int main(void)
         CHECK(*(volatile uint32_t *)DISP_CURSOR_CTRL==(DISP_CURSOR_ENABLE|DISP_CURSOR_BLINK));
     }
     memset(chars,0,sizeof(chars)); hit=miss=wrong=0; typing_previous_count=0;
-    /* Simulate repeated spawns and check the distribution on both display widths. */
+    /* 重复生成字母，检查两种显示宽度下的分布。 */
     extern int screen_w;
     int saved_width=screen_w;
     for (int width=640;width<=800;width+=160) {

@@ -2,7 +2,7 @@
 
 ## 上板
 
-1. 用 Vivado Hardware Manager 配置本目录的 `MyOS_Maze_Easy.bit`，选择同目录的 `MyOS_Maze_Easy.ltx`。
+1. 用 Vivado Hardware Manager 配置本目录的 `MyOS_NexysA7_100T.bit`，选择同目录的 `MyOS_NexysA7_100T.ltx`。
 2. SW14 拨到 0 正常启动。使用板上键盘时将 SW15 拨到 0。
 3. 在桌面打开迷宫，或在终端输入 `maze`。选 Easy 并放平校准。游戏内按 `V`，可在动态和固定视角间切换。
 4. 用同一张图持续左右缓慢倾斜，再短促改变方向，比较两种视角的响应。返回终端时可查看 `peak draw`，单位是微秒，表示游戏记录到的最长绘制耗时。

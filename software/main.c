@@ -1,3 +1,4 @@
+/* 软件模块 | main.c | 初始化系统并进入主循环 */
 #include "sys.h"
 #include <am-graphics.h>
 

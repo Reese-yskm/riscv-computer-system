@@ -1,101 +1,102 @@
+// 硬件模块 | system_top.v | 连接处理器、存储、外设和板级引脚
 `include "soc_defs.vh"
 
 // ============================================================
-// �����ϵͳ�弶����
+// 计算机系统板级顶层
 //
-// �����壺Nexys A7-100T
-// FPGA��xc7a100tcsg324-1
-// ���ߣ�Vivado 2020.2
+// 开发板：Nexys A7-100T
+// FPGA：xc7a100tcsg324-1
+// 工具：Vivado 2020.2
 //
-// ʱ�ӣ�
-// ���� 100 MHz �� Clocking Wizard ���� 50 MHz��
-// ԭ VGA ·����ϵͳͬ��ÿ�����ƽ������ؽ��ౣ�� 25 MHz��
-// �� DDR ��ʾʹ�ö��� 40 MHz��MIG �ο�����Ϊ 200 MHz��
+// 时钟：
+// 板载 100 MHz 经 Clocking Wizard 生成 50 MHz。
+// 原 VGA 路径与系统同域，每两拍推进，像素节奏保持 25 MHz。
+// 新 DDR 显示使用独立 40 MHz，MIG 参考输入为 200 MHz。
 //
-// ��λ��
-// BTNC Ϊ�ߵ�ƽ���µĸ�λ��ť��
-// clock_reset ��ɰ�ťͬ����������ϵͳ��λ������
-// ��ť��ֱ�Ӹ�λʱ�� IP��
+// 复位：
+// BTNC 为高电平按下的复位按钮。
+// clock_reset 完成按钮同步、消抖及系统复位管理。
+// 按钮不直接复位时钟 IP。
 //
-// ϵͳ�ṹ��
-// CPU �� BRAM ������DDR ȡָ�� I-Cache������ DDR ������ڡ�
-// CPU �������������Ȩѡ��AXI ������·�ɷ��� DDR ��ԭ�Ÿ�Ŀ�ꡣ
+// 系统结构：
+// CPU 从 BRAM 启动；DDR 取指经 I-Cache，共享 DDR 数据入口。
+// CPU 与加载器经所有权选择、AXI 主机及路由访问 DDR 和原九个目标。
 //
-// Ŀ���ţ�
-// 0������洢�����ݶ˿ڣ���ͨ����ֻ������������д
-// 1������ RAM
-// 2���ַ��Դ�
-// 3����ʾ���ƼĴ���
-// 4������
-// 5��GPIO
-// 6����ʱ��
-// 7��UART ����
-// 8��ԭ����ͼ�ο������Դ棬�Լ��� DDR ��ʾ���ƼĴ���
+// 目标编号：
+// 0：程序存储器数据端口，普通软件只读，加载器可写
+// 1：数据 RAM
+// 2：字符显存
+// 3：显示控制寄存器
+// 4：键盘
+// 5：GPIO
+// 6：定时器
+// 7：UART 串口
+// 8：原像素图形控制与显存，以及新 DDR 显示控制寄存器
 //
-// ������ַ����
-// 0x00000000��0x0000FFFF��64 KiB ָ�� RAM������ʱֻ����
-// 0x00100000��0x0011FFFF��128 KiB ���� RAM��
-// 0x00200000��0x00201FFF��8 KiB �ַ��Դ档
-// 0x00202000��0x00203FFF��8 KiB ������ɫ���ԡ�
-// 0x00210000��0x00210FFF����ʾ���ƼĴ�����
-// 0x00300000��0x00300FFF�����̡�
-// 0x00400000��0x00400FFF��GPIO��+8 Ϊδ֪������ʾ�����ơ�
-// 0x00500000��0x00500FFF����ʱ����
-// 0x00600000��0x00600FFF��UART���ն� 115200��8O1����������Ϊ 921600��
+// 基础地址表：
+// 0x00000000～0x0000FFFF：64 KiB 指令 RAM，运行时只读。
+// 0x00100000～0x0011FFFF：128 KiB 数据 RAM。
+// 0x00200000～0x00201FFF：8 KiB 字符显存。
+// 0x00202000～0x00203FFF：8 KiB 独立颜色属性。
+// 0x00210000～0x00210FFF：显示控制寄存器。
+// 0x00300000～0x00300FFF：键盘。
+// 0x00400000～0x00400FFF：GPIO，+8 为未知命令提示音控制。
+// 0x00500000～0x00500FFF：定时器。
+// 0x00600000～0x00600FFF：UART，终端 115200、8O1；独立下载为 921600。
 //
-// 0x00700000��0x00700FFF��ԭͼ�ο��ƣ�0x00800000��0x0084AFFF��ԭ���ش��ڡ�
-// 0x00900000��0x00900FFF��DDR ��ʾ��0x00A00000��Cache ���ơ�
-// 0x80000000��0x86FFFFFF �ɻ��棻0x87000000��0x87FFFFFF ���ɻ��档
+// 0x00700000～0x00700FFF：原图形控制，0x00800000～0x0084AFFF：原像素窗口。
+// 0x00900000～0x00900FFF：DDR 显示；0x00A00000：Cache 控制。
+// 0x80000000～0x86FFFFFF 可缓存；0x87000000～0x87FFFFFF 不可缓存。
 //
-// ��ʾ��
-// Ĭ�� 640��480��70 �С�30 ���ַ���ÿ�� 9��16��DDR ģʽΪ 800��600��
-// �ַ��Դ滺�� 64 �������У�ÿ�п�� 128 �ֽڡ�
-// ����ͨ����ʼ�к͹��Ĵ������ƹ�������λ�á�
-// �ı��༭��������������;��� CPU �ϵ� C ��������
+// 显示：
+// 默认 640×480，70 列×30 行字符，每格 9×16；DDR 模式为 800×600。
+// 字符显存缓存 64 个物理行，每行跨度 128 字节。
+// 软件通过起始行和光标寄存器控制滚屏与光标位置。
+// 文本编辑、清屏、命令解释均由 CPU 上的 C 软件负责。
 //
-// ��ʼ���ļ���
-// PROGRAM_INIT_FILE���������ɵĳ�����������
-// FONT_INIT_FILE��ASCII ��ģ�ļ���
-// ʹ�ÿ���ֲ�ļ�������д����������·����
-// ��ʼ���ļ�������빤�̲���ֿ��ṩ��
+// 初始化文件：
+// PROGRAM_INIT_FILE：软件生成的程序及启动镜像。
+// FONT_INIT_FILE：ASCII 字模文件。
+// 使用可移植文件名，不写死本机绝对路径。
+// 初始化文件必须加入工程并随仓库提供。
 //
-// PROGRAM_INIT_FILE Ϊ��ʱ��ָ�� RAM ����� NOP��
-// Ĭ�Ͼ������������ɣ�Ҳ���� SW14 ����ģʽ���滻ָ������ݡ�
-// ��ť��λ����ָ� .mem ���ϵ��ֵ���������� FPGA �����³�ʼ����
+// PROGRAM_INIT_FILE 为空时，指令 RAM 仅填充 NOP。
+// 默认镜像由软件生成；也可在 SW14 加载模式下替换指令和数据。
+// 按钮复位不会恢复 .mem 的上电初值，重新配置 FPGA 才重新初始化。
 //
-// ���ԣ�
-// CPU ֹͣԭ�򡢴����ַ���ύ��Ϣ����Ϊ�ڲ����ߡ�
-// LED ȫ���� GPIO �����Ĵ������ƣ���������źŻ��á�
+// 调试：
+// CPU 停止原因、错误地址、提交信息保留为内部连线。
+// LED 全部由 GPIO 软件寄存器控制，不与诊断信号混用。
 // ============================================================
 
 module system_top #(
     parameter PROGRAM_INIT_FILE = "instruction.mem",
     parameter FONT_INIT_FILE    = "ascii_font.mem",
-    parameter ENABLE_DDR = 1 // �弶���� MIG��ԭϵͳ��Ϊ������� 0
+    parameter ENABLE_DDR = 1 // 板级启用 MIG；原系统行为仿真可设 0
 )(
-    input  wire        CLK100MHZ, // ���� 100 MHz ʱ��
-    input  wire        BTNC,      // �м䰴ť���ߵ�ƽ����
-    input  wire        BTND,      // �¼������ն��ز�������������ȫ�ָ�λ
-    input  wire        BTNU,      // �Ϸ���ť���� SW[7:0] ���ؼ�����Կ
+    input  wire        CLK100MHZ, // 板载 100 MHz 时钟
+    input  wire        BTNC,      // 中间按钮，高电平按下
+    input  wire        BTND,      // 下键：从终端重播开场，不触发全局复位
+    input  wire        BTNU,      // 上方按钮：按 SW[7:0] 重载加扰密钥
 
-    input  wire [15:0] SW,        // ���ز��뿪��
-    output wire [15:0] LED,       // ���� LED
+    input  wire [15:0] SW,        // 板载拨码开关
+    output wire [15:0] LED,       // 板载 LED
 
-    input  wire        PS2_CLK,   // ����ʱ������
-    input  wire        PS2_DATA,  // ������������
+    input  wire        PS2_CLK,   // 键盘时钟输入
+    input  wire        PS2_DATA,  // 键盘数据输入
 
-    // ���ư� USB-UART �ŷ���������TXD_IN �� FPGA �Ľ������롣
-    input  wire        UART_TXD_IN,  // C4�����Է��͵� FPGA
-    output wire        UART_RXD_OUT, // D4��FPGA ���͵�����
-    output wire        UART_CTS,     // D3���̶��ͣ���֪����������
+    // 名称按 USB-UART 桥方向命名：TXD_IN 是 FPGA 的接收输入。
+    input  wire        UART_TXD_IN,  // C4：电脑发送到 FPGA
+    output wire        UART_RXD_OUT, // D4：FPGA 发送到电脑
+    output wire        UART_CTS,     // D3：固定低，告知桥允许发送
 
-    output wire [3:0]  VGA_R,     // VGA ��ɫ����
-    output wire [3:0]  VGA_G,     // VGA ��ɫ����
-    output wire [3:0]  VGA_B,     // VGA ��ɫ����
-    output wire        VGA_HS,    // VGA ��ͬ��������Ч
-    output wire        VGA_VS,    // VGA ��ͬ��������Ч
-    output wire        AUD_PWM,   // A11����©��Ƶ���
-    output wire        AUD_SD,    // D12����Ƶ���ʹ��
+    output wire [3:0]  VGA_R,     // VGA 红色分量
+    output wire [3:0]  VGA_G,     // VGA 绿色分量
+    output wire [3:0]  VGA_B,     // VGA 蓝色分量
+    output wire        VGA_HS,    // VGA 行同步，低有效
+    output wire        VGA_VS,    // VGA 场同步，低有效
+    output wire        AUD_PWM,   // A11：开漏音频输出
+    output wire        AUD_SD,    // D12：音频输出使能
     input wire ACL_MISO,
     output wire ACL_SCLK, ACL_MOSI, ACL_CSN,
     output wire [12:0] DDR2_addr,
@@ -115,8 +116,8 @@ module system_top #(
 );
 
     // ========================================================
-    // Ŀ����
-    // �� soc_interconnect �еı�ű���һ�¡�
+    // 目标编号
+    // 与 soc_interconnect 中的编号保持一致。
     // ========================================================
 
     localparam integer TARGET_IMEM    = 0;
@@ -130,19 +131,19 @@ module system_top #(
     localparam integer TARGET_GPU     = 8;
 
     // ========================================================
-    // ϵͳʱ���븴λ
+    // 系统时钟与复位
     // ========================================================
 
-    // ����ʱ��ֻ����һ�����뻺�壬��ͬʱ��������ʱ�� IP��
-    // ���� IP �����������Ϊ No_buffer�������ظ�ռ�� E3 ���š�
+    // 板载时钟只经过一组输入缓冲，再同时送入两个时钟 IP。
+    // 两个 IP 的输入均设置为 No_buffer，避免重复占用 E3 引脚。
     wire board_clk_input;
     wire board_clk;
     IBUF u_board_clk_ibuf (.I(CLK100MHZ), .O(board_clk_input));
     BUFG u_board_clk_bufg (.I(board_clk_input), .O(board_clk));
 
-    wire sys_clk;                 // 50 MHz ϵͳʱ��
-    wire sys_reset;               // �ߵ�ƽ��Чϵͳ��λ
-    wire clock_locked;            // ʱ�� IP ����״̬
+    wire sys_clk;                 // 50 MHz 系统时钟
+    wire sys_reset;               // 高电平有效系统复位
+    wire clock_locked;            // 时钟 IP 锁定状态
 
     clock_reset u_clock_reset (
         .CLK100MHZ  (board_clk),
@@ -154,10 +155,10 @@ module system_top #(
     );
 
     // ========================================================
-    // ��������������������Ȩ
-    // SW14 �������ģʽ��CPU ���ָ�λ��������ִ���ֳ���
-    // ����/�˳�����ͳһ���������RAM ���ݲ�����λ��ա�
-    // q ��������Ӧ����󣬲Ž������߲��� PC=0 �������С�
+    // 独立加载器与总线所有权
+    // SW14 进入加载模式，CPU 保持复位，不保存执行现场。
+    // 进入/退出脉冲统一清除旧事务，RAM 内容不被复位清空。
+    // q 的完整响应发完后，才交还总线并从 PC=0 重新运行。
     // ========================================================
 
     wire loader_active;
@@ -167,7 +168,7 @@ module system_top #(
         else loader_active_d<=loader_active;
     end
     wire loader_transition = loader_active ^ loader_active_d;
-    wire bus_reset = sys_reset; // �л�����ģʽʱ�ſ���;���񣬲���λ AXI
+    wire bus_reset = sys_reset; // 切换加载模式时排空在途事务，不复位 AXI
     wire cpu_reset = sys_reset || loader_active || loader_transition;
     wire loader_serial_out, app_serial_out;
 
@@ -190,7 +191,7 @@ module system_top #(
     assign UART_RXD_OUT = loader_active ? loader_serial_out : app_serial_out;
 
     // ========================================================
-    // CPU ȡָ����
+    // CPU 取指总线
     // ========================================================
 
     wire        if_req_valid;
@@ -203,7 +204,7 @@ module system_top #(
     wire        if_rsp_error;
 
     // ========================================================
-    // CPU ��������
+    // CPU 数据总线
     // ========================================================
 
     wire        cpu_req_valid;
@@ -219,8 +220,8 @@ module system_top #(
     wire        cpu_rsp_error;
 
     // ========================================================
-    // CPU ������ύ�۲��ź�
-    // ��ǰ����Ϊ�ڲ����ߣ������ɽӵ���ģ�顣
+    // CPU 诊断与提交观察信号
+    // 当前仅作为内部连线，后续可接调试模块。
     // ========================================================
 
     wire        cpu_halted;
@@ -273,12 +274,12 @@ module system_top #(
     );
 
     // ========================================================
-    // ����Ŀ��ӿڵ�ƴ������
+    // 八组目标接口的拼接总线
     //
-    // �� i ��Ŀ�꣺
-    // valid��ready��write��error ʹ�� [i]��
-    // ��ַ������ʹ�� [i*32 +: 32]��
-    // �ֽ�дʹ��ʹ�� [i*4 +: 4]��
+    // 第 i 个目标：
+    // valid、ready、write、error 使用 [i]。
+    // 地址和数据使用 [i*32 +: 32]。
+    // 字节写使能使用 [i*4 +: 4]。
     // ========================================================
 
     wire [8:0]   dev_req_valid;
@@ -308,7 +309,7 @@ module system_top #(
         if(sys_reset) bus_owner_loader<=0;
         else if(bus_req_valid && bus_req_ready) bus_owner_loader<=loader_active;
     end
-    // �л�ģʽ���ſվ�������Ӧ�������󽻸���������
+    // 切换模式后排空旧主机响应，不能误交给新主机。
     assign bus_rsp_ready=bus_owner_loader ? (!loader_active || loader_rsp_ready)
                                            : (loader_active || cpu_rsp_ready);
     assign cpu_req_ready=!loader_active && bus_req_ready;
@@ -321,8 +322,8 @@ module system_top #(
     assign loader_rsp_error=bus_rsp_error;
 
     // ========================================================
-    // AXI ���������� DDR ·�ɣ�CPU ȡָ��ֱ�� BRAM��
-    // ԭ�мĴ�����ַ���䣻�������ݷ����Ⱦ������� AXI Master��
+    // AXI 外设主机与 DDR 路由：CPU 取指仍直连 BRAM。
+    // 原有寄存器地址不变；所有数据访问先经过单拍 AXI Master。
     // ========================================================
     wire local_req_valid,local_req_ready,local_req_write;
     wire [31:0] local_req_addr,local_req_wdata;
@@ -419,8 +420,8 @@ module system_top #(
     wire scan_rvalid;
     wire scan_rready;
     // ========================================================
-    // DDR Cache���� 112 MiB �ɻ��棬�� 16 MiB �������Դ�/�������塣
-    // ���� 4 KiB Cache �� 8 KiB ���ݣ��� miss ʹ������ AXI64��
+    // DDR Cache：低 112 MiB 可缓存，高 16 MiB 保留给显存/共享缓冲。
+    // 两个 4 KiB Cache 共 8 KiB 数据；读 miss 使用四拍 AXI64。
     // ========================================================
     wire uncached_req_valid,uncached_req_ready,uncached_req_write,uncached_rsp_valid,uncached_rsp_ready,uncached_rsp_error;
     wire [31:0] uncached_req_addr,uncached_req_wdata,uncached_rsp_rdata;
@@ -877,8 +878,8 @@ module system_top #(
     generate if(ENABLE_DDR) begin: g_ddr
         clk_wiz_ddr clocks(.clk_in1(board_clk),.clk_out1(ddr_ref_clk),
                            .clk_out2(pixel_clk),.locked(ddr_clock_locked));
-        // CPU������ DMA �� JTAG ����ԭ CPU �˿ڣ�VGA ɨ��ڲ��䡣
-        // ��д�����ٲá��ӵ�ַ����ʼ������ֱ�����һ�Ļ�д��Ӧ���֡�
+        // CPU、开场 DMA 和 JTAG 共用原 CPU 端口，VGA 扫描口不变。
+        // 读写独立仲裁。从地址请求开始锁定，直到最后一拍或写响应握手。
         localparam NONE=2'd0, CPU=2'd1, DMA=2'd2, JTAG=2'd3;
         reg [1:0] reader,writer;
         wire bus_awid, jt_awid, film_awid;
@@ -1157,7 +1158,7 @@ module system_top #(
             .DDR2_0_we_n(DDR2_we_n));
     end else begin: g_no_ddr
         assign film_busy=0;assign film_fault=0;
-        // ��Ԫ/ԭϵͳ���治ģ��ģ�� PHY��DDR ������ȷ���ش���
+        // 单元/原系统仿真不模拟模拟 PHY；DDR 窗口明确返回错误。
         assign pixel_clk=sys_clk; assign ddr_ref_clk=1'b0;
         assign ddr_clock_locked=1'b1; assign ddr_calibrated=1'b0;
 
@@ -1228,9 +1229,9 @@ module system_top #(
     );
 
     // ========================================================
-    // ����洢��
-    // ��һ���˿����� CPU ȡָ��
-    // �ڶ����˿����ӻ��� 0 ��Ŀ�ꡣ
+    // 程序存储器
+    // 第一读端口连接 CPU 取指。
+    // 第二读端口连接互连 0 号目标。
     // ========================================================
 
     instruction_mem #(
@@ -1263,7 +1264,7 @@ module system_top #(
     );
 
     // ========================================================
-    // 1 ��Ŀ�꣺���� RAM
+    // 1 号目标：数据 RAM
     // ========================================================
 
     data_mem u_data_mem (
@@ -1284,32 +1285,32 @@ module system_top #(
     );
 
     // ========================================================
-    // ��ʾ��·�ڲ��ź�
+    // 显示链路内部信号
     // ========================================================
 
-    wire [12:0] char_addr;        // renderer ���ɵ��Դ��ֽ�����
-    wire [7:0]  char_attr;        // �� ASCII ͬ�ĵ���ɫ����
-    wire [7:0]  char_data;        // �Դ������ ASCII ��
+    wire [12:0] char_addr;        // renderer 生成的显存字节索引
+    wire [7:0]  char_attr;        // 与 ASCII 同拍的颜色属性
+    wire [7:0]  char_data;        // 显存读出的 ASCII 码
 
-    wire [11:0] font_addr;        // ��ģ��ַ
-    wire [11:0] font_data;        // ��ģһ�е���
+    wire [11:0] font_addr;        // 字模地址
+    wire [11:0] font_data;        // 字模一行点阵
 
-    wire [5:0] top_row;           // �׸���ʾ������
-    wire [4:0] cursor_row;        // �����Ļ��
-    wire [6:0] cursor_col;        // �����
-    wire       cursor_enable;     // �����ʾʹ��
-    wire       cursor_blink;      // �����˸ʹ��
+    wire [5:0] top_row;           // 首个显示物理行
+    wire [4:0] cursor_row;        // 光标屏幕行
+    wire [6:0] cursor_col;        // 光标列
+    wire       cursor_enable;     // 光标显示使能
+    wire       cursor_blink;      // 光标闪烁使能
 
-    wire [9:0]  h_addr;           // δ�ӳٵ����غ�����
-    wire [9:0]  v_addr;           // δ�ӳٵ�����������
+    wire [9:0]  h_addr;           // 未延迟的像素横坐标
+    wire [9:0]  v_addr;           // 未延迟的像素纵坐标
     wire [11:0] text_pixel_data, graphics_pixel_data;
     wire graphics_enable;
-    wire [11:0] pixel_data;       // renderer �����������ɫ
-    wire        video_active;     // ��������ʾ��Ч��־
+    wire [11:0] pixel_data;       // renderer 输出的像素颜色
+    wire        video_active;     // 对齐后的显示有效标志
 
     // ========================================================
-    // 2 ��Ŀ�꣺�ַ��Դ�
-    // CPU �˿����ӻ�������ʾ�˿����� renderer��
+    // 2 号目标：字符显存
+    // CPU 端口连接互连，显示端口连接 renderer。
     // ========================================================
 
     text_vram u_text_vram (
@@ -1334,7 +1335,7 @@ module system_top #(
     );
 
     // ========================================================
-    // 3 ��Ŀ�꣺��ʾ���ƼĴ���
+    // 3 号目标：显示控制寄存器
     // ========================================================
 
     display_regs u_display_regs (
@@ -1361,7 +1362,7 @@ module system_top #(
     );
 
     // ========================================================
-    // ��ģ ROM
+    // 字模 ROM
     // ========================================================
 
     font_rom #(
@@ -1373,7 +1374,7 @@ module system_top #(
     );
 
     // ========================================================
-    // �ַ��͹����Ⱦ
+    // 字符和光标渲染
     // ========================================================
 
     text_renderer #(
@@ -1402,10 +1403,10 @@ module system_top #(
     );
 
     // ========================================================
-    // VGA ɨ��ʱ���������
+    // VGA 扫描时序及物理输出
     // ========================================================
 
-    // ������Ⱦ·����Ϊ�����ӳ٣��л�ֻѡ����ɫ������ VGA ʱ��
+    // 两条渲染路径均为两拍延迟，切换只选择颜色，不改 VGA 时序。
     assign pixel_data=graphics_enable ? graphics_pixel_data : text_pixel_data;
     wire [3:0] legacy_r,legacy_g,legacy_b,ddr_r,ddr_g,ddr_b;
     wire legacy_hs,legacy_vs,ddr_hs,ddr_vs,ddr_display_active;
@@ -1425,7 +1426,7 @@ module system_top #(
     assign dev_rsp_valid[TARGET_GPU]=video_select?video_rsp_valid:gpu_rsp_valid;
     assign dev_rsp_rdata[TARGET_GPU*32+:32]=video_select?video_rsp_rdata:gpu_rsp_rdata;
     assign dev_rsp_error[TARGET_GPU]=video_select?video_rsp_error:gpu_rsp_error;
-    // ������Ƶ�Ĵ���ҳ��ֻ��������������д������ܴ������š�
+    // 复用视频寄存器页；只有完整的已握手写事务才能触发播放。
     (* ASYNC_REG="TRUE" *) reg [1:0] down_sync;
     always @(posedge sys_clk) down_sync<=sys_reset?2'b0:{down_sync[0],BTND};
     wire media_write=video_select && dev_req_valid[TARGET_GPU] && video_req_ready &&
@@ -1498,7 +1499,7 @@ module system_top #(
         .m_rlast(scan_rlast),
         .m_rvalid(scan_rvalid),
         .m_rready(scan_rready));
-    // ģʽ������ɨ����֡�߽��л�����ʾ��������Ҫ���������ֱ��ʡ�
+    // 模式仅在新扫描器帧边界切换；显示器可能需要重新锁定分辨率。
     assign VGA_R=nes_active?nes_rgb[11:8]:ddr_display_active?ddr_r:legacy_r;
     assign VGA_G=nes_active?nes_rgb[7:4]:ddr_display_active?ddr_g:legacy_g;
     assign VGA_B=nes_active?nes_rgb[3:0]:ddr_display_active?ddr_b:legacy_b;
@@ -1534,7 +1535,7 @@ module system_top #(
     );
 
     // ========================================================
-    // 4 ��Ŀ�꣺��������
+    // 4 号目标：键盘外设
     // ========================================================
 
     keyboard_device u_keyboard_device (
@@ -1558,7 +1559,7 @@ module system_top #(
     );
 
     // ========================================================
-    // 5 ��Ŀ�꣺GPIO ����
+    // 5 号目标：GPIO 外设
     // ========================================================
 
     wire beep_start, beep_busy;
@@ -1614,7 +1615,7 @@ module system_top #(
     );
 
     // ========================================================
-    // 6 ��Ŀ�꣺΢�붨ʱ��
+    // 6 号目标：微秒定时器
     // ========================================================
 
     timer_device #(
@@ -1637,10 +1638,10 @@ module system_top #(
     );
 
     // ========================================================
-    // 7 ��Ŀ�꣺UART
-    // ά��ͬһ�� 50 MHz ʱ����RX �첽�����ڽ������ڲ�ͬ����
-    // �ṩ�շ��ͼ��żĴ������������������Ϸ��ٲã���֧���ֳ����ԡ�
-    // ���ֲ�ʵ�ֶ�̬ RTS/CTS ���أ����Զ�Ӧ�ر�Ӳ�����ء�
+    // 7 号目标：UART
+    // 维持同一个 50 MHz 时钟域；RX 异步输入在接收器内部同步。
+    // 提供收发和加扰寄存器，独立加载器在上方仲裁；不支持现场调试。
+    // 本轮不实现动态 RTS/CTS 流控，电脑端应关闭硬件流控。
     // ========================================================
 
     assign UART_CTS = 1'b0;

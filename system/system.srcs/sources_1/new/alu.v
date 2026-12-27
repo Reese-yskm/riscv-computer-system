@@ -1,11 +1,12 @@
+// ç¡¬ä»¶æ¨¡å— | alu.v | æ‰§è¡Œç®—æœ¯ã€é€»è¾‘å’Œç§»ä½è¿ç®—
 module alu (
-    input  wire [31:0] A,        // µÚÒ»¸öÔËËã²Ù×÷Êı
-    input  wire [31:0] B,        // µÚ¶ş¸öÔËËã²Ù×÷Êı
-    input  wire [3:0]  ALUctr,   // ÔËËã¿ØÖÆ±àÂë
+    input  wire [31:0] A,        // ç¬¬ä¸€ä¸ªè¿ç®—æ“ä½œæ•°
+    input  wire [31:0] B,        // ç¬¬äºŒä¸ªè¿ç®—æ“ä½œæ•°
+    input  wire [3:0]  ALUctr,   // è¿ç®—æ§åˆ¶ç¼–ç 
 
-    output reg  [31:0] Result,   // ÔËËã½á¹û
-    output wire        Zero,     // A¡¢B ÏàµÈ±êÖ¾
-    output wire        Less      // A Ğ¡ÓÚ B ±êÖ¾
+    output reg  [31:0] Result,   // è¿ç®—ç»“æœ
+    output wire        Zero,     // Aã€B ç›¸ç­‰æ ‡å¿—
+    output wire        Less      // A å°äº B æ ‡å¿—
 );
 
     assign Zero = (A == B);

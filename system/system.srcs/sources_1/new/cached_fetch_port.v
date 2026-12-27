@@ -1,7 +1,8 @@
+// ç¡¬ä»¶æ¨¡å— | cached_fetch_port.v | è·¯ç”±å–æŒ‡è¯·æ±‚å¹¶å¤„ç†è¿‡æœŸå“åº”
 // ============================================================
-// BRAM/DDR È¡Ö¸Â·ÓÉ£ºËø´æÃ¿±Ê¹éÊô£¬¸´Î» CPU Ê±ÅÅ¿Õ¾ÉÏìÓ¦¡£
-// ´íÂ·ÓÉ»òÎ´Ğ£×¼ DDR ·µ»ØÈ¡Ö¸×ÜÏß´íÎó£»²»¶ÔÍâÉè²úÉúÈ¡Ö¸¸±×÷ÓÃ¡£
-// CPU reset ²»¸´Î» AXI ºó¶Ë£¬±ÜÃâÄ£Ê½ÇĞ»»ÁôÏÂ°ë±ÊÊÂÎñ¡£
+// BRAM/DDR å–æŒ‡è·¯ç”±ï¼šé”å­˜æ¯ç¬”å½’å±ï¼Œå¤ä½ CPU æ—¶æ’ç©ºæ—§å“åº”ã€‚
+// é”™è·¯ç”±æˆ–æœªæ ¡å‡† DDR è¿”å›å–æŒ‡æ€»çº¿é”™è¯¯ï¼›ä¸å¯¹å¤–è®¾äº§ç”Ÿå–æŒ‡å‰¯ä½œç”¨ã€‚
+// CPU reset ä¸å¤ä½ AXI åç«¯ï¼Œé¿å…æ¨¡å¼åˆ‡æ¢ç•™ä¸‹åŠç¬”äº‹åŠ¡ã€‚
 // ============================================================
 module cached_fetch_port(input wire clk,reset,cancel,ddr_ready,
     input wire req_valid,output wire req_ready,input wire [31:0] req_addr,
@@ -25,7 +26,7 @@ module cached_fetch_port(input wire clk,reset,cancel,ddr_ready,
     assign rsp_rdata=owner==0?bram_rsp_rdata:owner==1?cache_rsp_rdata:0;
     assign rsp_error=owner==0?bram_rsp_error:owner==1?cache_rsp_error:1'b1;
     wire drain=!reset && pending && (cancel || killed || rsp_ready);
-    // Replace a completed transaction without an idle cycle.
+    // äº‹åŠ¡å®Œæˆæ—¶ç›´æ¥æ¥å…¥ä¸‹ä¸€ç¬”è¯·æ±‚ï¼Œçœå»ç©ºé—²å‘¨æœŸã€‚
     assign can_issue=!reset && !cancel && (!pending || (response_available && drain));
     assign bram_rsp_ready=drain && owner==0;
     assign cache_rsp_ready=drain && owner==1;

@@ -1,3 +1,4 @@
+/* 软件模块 | runtime.c | 连接模拟器与固件服务 */
 #include "api.h"
 #include "fce.h"
 #include "psg.h"

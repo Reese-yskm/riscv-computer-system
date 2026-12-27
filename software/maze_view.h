@@ -1,7 +1,8 @@
+/* 软件模块 | maze_view.h | 投影墙面和小球并绘制场景 */
 #ifndef MYOS_MAZE_VIEW_H
 #define MYOS_MAZE_VIEW_H
 
-/* Included by maze.c so the renderer uses exactly the collision geometry. */
+/* 由 maze.c 引入，使渲染与碰撞共用几何数据。 */
 enum { VIEW_W = 640, VIEW_H = 360, WALL_Z = 14,
        TRAY_Z = -9, SUBPIXEL = 256, GEOM = 16 };
 typedef struct { int x, y, depth; } Vertex;
@@ -39,7 +40,7 @@ static int camera_follow(int angle, int tilt)
 
 static int camera_angle(int angle)
 {
-    /* Signed Q8 slope, rounded in steps of 4 to avoid tiny redraws. */
+    /* 有符号 Q8 斜率按步长 4 取整，减少微小变化引起的重绘。 */
     return angle < 0 ? -camera_angle(-angle) : ((angle + 32) / 64) * 4;
 }
 
@@ -51,8 +52,8 @@ static Vertex add(Vertex a, Vertex b)
 static Vertex project_vector(int x, int y, int z)
 {
     if (scene_roll || scene_pitch) {
-        /* Small-angle rotation in board coordinates. Positive input lowers
-           the surface in the direction that the same input rolls the ball. */
+        /* 在板坐标系中作小角度旋转，正输入使对应方向降低，
+           与小球滚动方向一致。 */
         int xx = x * 256 + scene_roll * z;
         int yy = y * 256 + scene_pitch * z;
         int zz = z * 256 - scene_roll * x - scene_pitch * y;
@@ -86,8 +87,8 @@ static void paint_interval(int x, int end, int depth, int step, uint16_t color)
     }
 }
 
-/* Orthographic depth is affine on each face. Two edge intersections
-   give both its covered interval and the depth gradient for that line. */
+/* 正交投影下每个面内的深度呈线性变化。
+   扫描线与两条边的交点确定覆盖区间和深度梯度。 */
 static void paint_face(Vertex a, Vertex u, Vertex v, int line, uint16_t color)
 {
     Vertex b = add(a, u), c = add(b, v), d = add(a, v);
@@ -163,8 +164,8 @@ static void draw_scene(const Ball *ball, const Trail *trail, uint32_t now,
         view_h=(screen_h>=600 ? VIEW_H : 304) / pixel_scale;
         scene_scale = (view_w-(pixel_scale == 2 ? 24 : 28)) * 256 / ((cols + rows) * cell_size + 14);
         if (pixel_scale == 2) {
-            /* Keep one zoom for all angles. Budget vertical room for both
-               maximum slopes, the tray and the top of the walls. */
+            /* 各角度共用缩放比例，预留最大倾角下
+               托盘和墙顶所需的垂直空间。 */
             int extent = 2816 * ((cols + rows) * cell_size + 24)
                        + 6656 * (WALL_Z - TRAY_Z);
             scene_scale = low(scene_scale, (view_h - 16) * 1048576 / extent);
@@ -235,8 +236,8 @@ static void draw_scene(const Ball *ball, const Trail *trail, uint32_t now,
         paint_box(floor, floor_dx, floor_dy, floor_up, line, 0x134, 0x035, 0x024);
         paint_face(start, marker_dx, marker_dy, line, 0x37a);
         paint_face(exit, marker_dx, marker_dy, line, 0x395);
-        /* Reuse the wall candidates for eight rows. Keep map order so
-           adjacent faces with equal depth have deterministic ownership. */
+        /* 每八行复用候选墙体，保持地图顺序，
+           使等深相邻面的覆盖顺序固定。 */
         if (line / 8 != band) {
             band = line / 8;
             band_count = 0;

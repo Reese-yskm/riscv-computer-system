@@ -1,5 +1,6 @@
-/* Host-only tests of actual editor/input/key/shell/display software.
- * No RTL simulation or physical serial/audio hardware is used. */
+/* 仿真模块 | test_editor_host.c | 验证编辑和双端显示一致性 */
+/* 在主机上测试编辑、输入、键盘、命令和显示逻辑。
+ * 无需 RTL 仿真和实际串口或音频设备。 */
 #define main baseline_console_main
 #include "test_console_host.c"
 #undef main
@@ -34,8 +35,8 @@ static int scan(unsigned int code)
     return get_key_event();
 }
 
-/* Interpret emitted ANSI cursor/erase commands in a 70x30 terminal.
- * Compare serial-visible contents and caret with VGA after wrapped edits. */
+/* 在 70×30 终端中解析 ANSI 光标和擦除指令。
+ * 跨行编辑后比对串口与 VGA 的内容和光标。 */
 static void serial_matches_vga(void)
 {
     char screen[30][70];
@@ -58,7 +59,7 @@ static void serial_matches_vga(void)
             c=0;
             if(++r==30) { memmove(screen[0],screen[1],29u*70u); memset(screen[29],' ',70); r=29; }
         } else if(ch>=32 && ch<=126) {
-            /* Delayed auto-wrap, cancelled by the next CR on a full row. */
+            /* 延迟换行，满行后的回车取消待换行状态。 */
             if(c==70) { c=0; ++r; }
             check(r<30 && c<70); screen[r][c++]=(char)ch;
         }
@@ -109,7 +110,7 @@ int main(void)
     for(i=0;i<20;i++) line_editor_feed(KEY_DOWN);
     expect_edit("",0);
 
-    /* Bottom-of-screen wrap, insertion, shrink and serial/VGA alignment. */
+    /* 检查屏底换行、插入、缩短文本和双端对齐。 */
     captured_count=0; vga_init();
     for(i=0;i<29;i++) putch('\n');
     line_editor_begin();
@@ -147,7 +148,7 @@ int main(void)
     check(!scan(0xf0)); check(!scan(0x14)); check(scan(0x4b)=='l');
     check(!scan(0xe0)); check(!scan(0x14)); check(scan(0x4b)==KEY_CLEAR);
     keyboard_reset_state(); check(scan(0x4b)=='l');
-    /* A new desktop terminal discards the previous line, screen and history. */
+    /* 从桌面新开终端时丢弃旧输入、屏幕内容和历史。 */
     typed("echo previous"); check(line_editor_feed('\n')); line_editor_begin();
     typed("old draft");
     console_clear(); line_editor_reset_history(); line_editor_begin();

@@ -1,3 +1,4 @@
+/* 软件模块 | shell.c | 解析终端命令并分发应用 */
 #include "sys.h"
 #include "am_apps.h"
 #include "eval.h"

@@ -1,18 +1,19 @@
+// ç¡¬ä»¶æ¨¡å— | ddr_video.v | è¯»å– DDR è¡Œç¼“å­˜å¹¶ç”Ÿæˆæ˜¾ç¤ºåƒç´ 
 // ============================================================
-// DDR ÏÔ´æÏÔÊ¾£º800¡Á600¡¢40 MHz¡¢Ô¼ 60.32 Hz£¬Õý¼«ÐÔÍ¬²½¡£
-// ²Î¿¼Ñ§½ãµÄ AXI Ö÷»úÓëÆ¹ÅÒÐÐ»º´æ½á¹¹£¬ÖØÐÂÊµÏÖ RV32 ¿ØÖÆ½Ó¿Ú¡£
+// DDR æ˜¾å­˜æ˜¾ç¤ºï¼š800Ã—600ã€40 MHzã€çº¦ 60.32 Hzï¼Œæ­£æžæ€§åŒæ­¥ã€‚
+// å‚è€ƒå­¦å§çš„ AXI ä¸»æœºä¸Žä¹’ä¹“è¡Œç¼“å­˜ç»“æž„ï¼Œé‡æ–°å®žçŽ° RV32 æŽ§åˆ¶æŽ¥å£ã€‚
 //
-// 0x00900000£ºÐ´ 0/1 Ìá½»¹Ø±Õ/¿ªÆô£»ÏÂÒ»Ö¡±ß½çÓ¦ÓÃ¡£
-// +4/+8/+C£º800/600/2048£»+10£º´ýÌá½»ÏÔ´æ»ùÖ·£¬2048 ×Ö½Ú¶ÔÆë¡£
-// +14£ºready/pending/active/underrun£¬·Ö±ðÎª bit0..3£»+18£ºÖ¡¼ÆÊý¡£
-// +20/+24£º²Û 1/2 »ùÖ·£»+28£ºÑ¡Ôñ²Û£»+2C£ºÐ´ 1 Ìá½»»»Ö¡¡£
-// +30/+34/+38£ºÇ°Ì¨»ùÖ·/Ç°Ì¨²Û/Ìá½»È·ÈÏÐòºÅ£¬¾ùÎªÖ»¶Á¡£
-// Ä¬ÈÏÈý¸ö²ÛÎ»ÓÚ DDR ²»¿É»º´æ¸ßÇø£¬²Û¼ä¾à 0x140000 ×Ö½Ú¡£
-// Ã¿ÏñËØÓÃ 16 Î»±£´æ 0RGB444£»Ã¿ÐÐ 1600 ×Ö½Ú£¬¿ç¶È¹Ì¶¨ 2048¡£
-// Ã¿ÐÐÒ»¸ö 200 ÅÄ AXI64 INCR burst£¬µØÖ·²»»á¿çÔ½ 4 KiB ±ß½ç¡£
-// Á½¿é 200¡Á64 ÐÐ»º´æ£¬ÌáÇ°Ò»ÐÐ¶ÁÈ¡£»²»×ã»ò×ÜÏß´íÎóÕûÐÐÊä³öºÚÉ«¡£
-// ÅäÖÃÊ¹ÓÃÇëÇó/È·ÈÏÎÕÊÖ¿çÓò£»Ö¡¼ÆÊýÊ¹ÓÃ Gray ±àÂë¿çÓò¡£
-// Ö§³ÖÈý¸ö¶ÀÁ¢ÏÔ´æ²Û£¬ÔÚÖ¡±ß½çÌá½»£»Ö»»æÖÆºóÌ¨Ö¡¿É±ÜÃâÉ¨ÃèËºÁÑ¡£
+// 0x00900000ï¼šå†™ 0/1 æäº¤å…³é—­/å¼€å¯ï¼›ä¸‹ä¸€å¸§è¾¹ç•Œåº”ç”¨ã€‚
+// +4/+8/+Cï¼š800/600/2048ï¼›+10ï¼šå¾…æäº¤æ˜¾å­˜åŸºå€ï¼Œ2048 å­—èŠ‚å¯¹é½ã€‚
+// +14ï¼šready/pending/active/underrunï¼Œåˆ†åˆ«ä¸º bit0..3ï¼›+18ï¼šå¸§è®¡æ•°ã€‚
+// +20/+24ï¼šæ§½ 1/2 åŸºå€ï¼›+28ï¼šé€‰æ‹©æ§½ï¼›+2Cï¼šå†™ 1 æäº¤æ¢å¸§ã€‚
+// +30/+34/+38ï¼šå‰å°åŸºå€/å‰å°æ§½/æäº¤ç¡®è®¤åºå·ï¼Œå‡ä¸ºåªè¯»ã€‚
+// é»˜è®¤ä¸‰ä¸ªæ§½ä½äºŽ DDR ä¸å¯ç¼“å­˜é«˜åŒºï¼Œæ§½é—´è· 0x140000 å­—èŠ‚ã€‚
+// æ¯åƒç´ ç”¨ 16 ä½ä¿å­˜ 0RGB444ï¼›æ¯è¡Œ 1600 å­—èŠ‚ï¼Œè·¨åº¦å›ºå®š 2048ã€‚
+// æ¯è¡Œä¸€ä¸ª 200 æ‹ AXI64 INCR burstï¼Œåœ°å€ä¸ä¼šè·¨è¶Š 4 KiB è¾¹ç•Œã€‚
+// ä¸¤å— 200Ã—64 è¡Œç¼“å­˜ï¼Œæå‰ä¸€è¡Œè¯»å–ï¼›ä¸è¶³æˆ–æ€»çº¿é”™è¯¯æ•´è¡Œè¾“å‡ºé»‘è‰²ã€‚
+// é…ç½®ä½¿ç”¨è¯·æ±‚/ç¡®è®¤æ¡æ‰‹è·¨åŸŸï¼›å¸§è®¡æ•°ä½¿ç”¨ Gray ç¼–ç è·¨åŸŸã€‚
+// æ”¯æŒä¸‰ä¸ªç‹¬ç«‹æ˜¾å­˜æ§½ï¼Œåœ¨å¸§è¾¹ç•Œæäº¤ï¼›åªç»˜åˆ¶åŽå°å¸§å¯é¿å…æ‰«ææ’•è£‚ã€‚
 // ============================================================
 module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
     input wire req_valid, output wire req_ready,
@@ -75,7 +76,7 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
     (* ASYNC_REG="TRUE" *) reg [31:0] frame_gray_s1,frame_gray_s2;
     reg ack_toggle,enable_pixel,underrun,maze_2x_pixel;
     reg [31:0] frame_pixel,base_pixel;
-    reg [31:0] frame_gray; // Gray Ô´¶ËÏÈ¼Ä´æ£¬±ÜÃâ¶þ½øÖÆ½øÎ»µÄ×éºÏÃ«´Ì
+    reg [31:0] frame_gray; // Gray æºç«¯å…ˆå¯„å­˜ï¼Œé¿å…äºŒè¿›åˆ¶è¿›ä½çš„ç»„åˆæ¯›åˆº
     reg [31:0] frame_sys;
     integer k;
     integer byte_index;
@@ -224,9 +225,9 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
     reg [31:0] address;
     wire next_line=h_count==0 && v_count>=26 && v_count<626;
     wire [9:0] wanted_row=v_count-26;
-    // The viewport starts on even row 154. Repeat each compact row without
-    // refetching it. The cache bank alternates per pair inside the viewport
-    // and per single row outside it, including both boundaries.
+    // è§†å£ä»Žå¶æ•°è¡Œ 154 å¼€å§‹ï¼Œé‡å¤æ˜¾ç¤ºåŒä¸€è¡Œæ—¶å¤ç”¨ç¼“å­˜ã€‚
+    // è§†å£å†…æ¯ä¸¤è¡Œåˆ‡æ¢ä¸€æ¬¡ç¼“å­˜ç»„ï¼Œ
+    // è§†å£å¤–é€è¡Œåˆ‡æ¢ï¼Œè¾¹ç•Œä¹Ÿéµå®ˆè¯¥è§„åˆ™ã€‚
     wire maze_fetch=maze_2x_pixel && wanted_row>=154 && wanted_row<514;
     wire wanted_bank=maze_fetch ? !wanted_row[1] : wanted_row[0];
     reg fetch_bank;
@@ -246,7 +247,7 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
             line_valid<=0; tag0<=0; tag1<=0; fetch_row<=0; fetch_bank<=0;
             fetch_error<=0; underrun<=0;fetch_frame<=0;
         end else begin
-            // ¹Ø±Õ»ò»»Ö¡Ê±²»¸´ÓÃÉÏÒ»Ö¡±êÇ©£»ÒÑ½ÓÊÕµÄ AXI ÊÂÎñÈÔÅÅ¿Õ¡£
+            // å…³é—­æˆ–æ¢å¸§æ—¶ä¸å¤ç”¨ä¸Šä¸€å¸§æ ‡ç­¾ï¼›å·²æŽ¥æ”¶çš„ AXI äº‹åŠ¡ä»æŽ’ç©ºã€‚
             if(frame_start) begin line_valid<=0; underrun<=0; end
             if(next_line && display_active && !(maze_fetch && wanted_row[0])) begin
                 if(fetching) underrun<=1;
@@ -271,7 +272,7 @@ module ddr_video(input wire clk,reset,pixel_clk,pixel_reset,ddr_ready,
                         if(fetch_bank) tag1<=fetch_row; else tag0<=fetch_row;
                     end else underrun<=1;
                 end else if(beat==199) begin
-                    // ´íÎóµÄ³¬³¤ÏìÓ¦Ö»ÅÅ¿Õµ½ RLAST£¬²»¸²¸ÇÐÐ»º´æ¡£
+                    // é”™è¯¯çš„è¶…é•¿å“åº”åªæŽ’ç©ºåˆ° RLASTï¼Œä¸è¦†ç›–è¡Œç¼“å­˜ã€‚
                     fetch_error<=1; underrun<=1; beat<=200;
                 end else if(beat<200) beat<=beat+1;
             end

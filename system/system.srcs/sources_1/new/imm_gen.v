@@ -1,7 +1,8 @@
+// ç¡¬ä»¶æ¨¡å— | imm_gen.v | ç”Ÿæˆç«‹å³æ•°
 module imm_gen (
-    input  wire [31:0] instr,    // µ±Ç°Ö¸Áî
-    input  wire [2:0]  ExtOP,    // Á¢¼´Êı¸ñÊ½
-    output reg  [31:0] imm      // À©Õ¹ºóµÄÁ¢¼´Êı
+    input  wire [31:0] instr,    // å½“å‰æŒ‡ä»¤
+    input  wire [2:0]  ExtOP,    // ç«‹å³æ•°æ ¼å¼
+    output reg  [31:0] imm      // æ‰©å±•åçš„ç«‹å³æ•°
 );
 
     always @(*) begin
@@ -9,7 +10,7 @@ module imm_gen (
 
         case (ExtOP)
             3'b000: begin
-                // I ĞÍ£ºimm[11:0] = instr[31:20]
+                // I å‹ï¼šimm[11:0] = instr[31:20]
                 imm = {
                     {20{instr[31]}},
                     instr[31:20]
@@ -17,7 +18,7 @@ module imm_gen (
             end
 
             3'b001: begin
-                // U ĞÍ£º¸ß 20 Î»Á¢¼´Êı£¬µÍ 12 Î»²¹Áã¡£
+                // U å‹ï¼šé«˜ 20 ä½ç«‹å³æ•°ï¼Œä½ 12 ä½è¡¥é›¶ã€‚
                 imm = {
                     instr[31:12],
                     12'd0
@@ -25,7 +26,7 @@ module imm_gen (
             end
 
             3'b010: begin
-                // S ĞÍ£ºÁ¢¼´Êı·Ö²¼ÔÚÁ½¸ö×Ö¶ÎÖĞ¡£
+                // S å‹ï¼šç«‹å³æ•°åˆ†å¸ƒåœ¨ä¸¤ä¸ªå­—æ®µä¸­ã€‚
                 imm = {
                     {20{instr[31]}},
                     instr[31:25],
@@ -34,7 +35,7 @@ module imm_gen (
             end
 
             3'b011: begin
-                // B ĞÍ£º×îµÍÎ»¹Ì¶¨Îª 0¡£
+                // B å‹ï¼šæœ€ä½ä½å›ºå®šä¸º 0ã€‚
                 imm = {
                     {19{instr[31]}},
                     instr[31],
@@ -46,7 +47,7 @@ module imm_gen (
             end
 
             3'b100: begin
-                // J ĞÍ£º×îµÍÎ»¹Ì¶¨Îª 0¡£
+                // J å‹ï¼šæœ€ä½ä½å›ºå®šä¸º 0ã€‚
                 imm = {
                     {11{instr[31]}},
                     instr[31],

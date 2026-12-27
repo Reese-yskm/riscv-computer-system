@@ -1,3 +1,4 @@
+/* 软件模块 | stdlib.c | 提供基础运行库函数 */
 #include <klib.h>
 #include "nexysa7.h"
 

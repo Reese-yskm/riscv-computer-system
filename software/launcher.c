@@ -1,7 +1,8 @@
+/* 软件模块 | launcher.c | 绘制桌面菜单并处理选择 */
 #include "ddr_video.h"
 #include "launcher.h"
 
-/* Keep the 16:9 wallpaper intact; the top and bottom bars use its letterbox. */
+/* 保留壁纸的 16:9 构图，在上下留边绘制菜单。 */
 enum { TILE_WIDTH=160, TILE_TOP=525, TILE_HEIGHT=56, FOOTER_TOP=581 };
 enum { INK=0xfdb, MUTED=0xda9, GOLD=0xfd8, DARK=0x213, PLUM=0x435, ACTIVE=0x645 };
 extern const unsigned char font[];

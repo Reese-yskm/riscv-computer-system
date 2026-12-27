@@ -1,9 +1,10 @@
+// 仿真模块 | tb_gpu_device.sv | 检查图形设备访问
 `timescale 1ns / 1ps
 `include "soc_defs.vh"
 
 // ============================================================
-// ͼ��Ŀ���Լ죺��ʵ������ 8 ·���ֽ����롢��ɫ��� VGA ���Ķ��롣
-// ����Դ��׼�������ֲ�������Ϊ���档
+// 图形目标自检：真实互连第 8 路、字节掩码、调色板和 VGA 两拍对齐。
+// 测试源已准备，本轮不启动行为仿真。
 // ============================================================
 module tb_gpu_device;
     reg clk=0, reset=1;
@@ -128,9 +129,9 @@ module tb_gpu_device;
         access(0,`SOC_GPU_BASE+32'h20,0,0,1,value);
         access(0,`SOC_GPU_FB_BASE+`SOC_GPU_FB_BYTES,0,0,1,value);
         access(0,`SOC_GPU_FB_BASE+1,0,0,1,value);
-        access(0,`SOC_GPIO_BASE,0,0,1,value); // δ����Ŀ������������
+        access(0,`SOC_GPIO_BASE,0,0,1,value); // 未启用目标立即报错。
         test_vsync=0; repeat(5) @(negedge clk); rd(`SOC_GPU_BASE+16,1);
-        // ��֡��㿪ʼ�������ɨ�裬����ϵͳ���ڶ�Ӧһ�����ء�
+        // 从帧起点开始检查完整扫描，两个系统周期对应一个像素。
         reset=1; repeat(4) @(negedge clk); reset=0;
         rd(`SOC_GPU_BASE,0); rd(`SOC_GPU_FB_BASE,32'h0c0b0309);
         wr(`SOC_GPU_BASE+32'h40+9*4,32'h123,15,0);

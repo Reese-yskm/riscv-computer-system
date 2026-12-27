@@ -1,3 +1,4 @@
+/* 软件模块 | game.c | 适配打字游戏与显示接口 */
 /* ============================================================
  * 基于 BryanHeBY/NJU_DigitalDesignProject 的终端 type 游戏。
  * 来源提交见 ../../upstream/PROVENANCE.md，原文保存在 upstream。
@@ -59,7 +60,7 @@ void new_char()
     if (!c->ch)
     {
       c->ch = (char)('A' + randint(0, 25));
-      /* Alternate screen halves while keeping the position random within each half. */
+      /* 左右半屏交替生成字母，每个半屏内随机选择位置。 */
       int last_x = screen_w - CHAR_W;
       int midpoint = (last_x + 1) / 2;
       c->x = spawn_on_right ? randint(midpoint, last_x) : randint(0, midpoint - 1);

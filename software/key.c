@@ -1,12 +1,13 @@
+/* 软件模块 | key.c | 解析键盘扫描码 */
 #include "sys.h"
 
-/* PS/2 Scan Code Set 2 -> ASCII. FIFO convention from soc_defs.vh:
-   HEAD is CPU-consumer pointer; TAIL is hardware-producer pointer.
-   Each scan-code slot is 4 bytes at KEYBOARD_BASE+0x100. */
+/* 将 PS/2 第二套扫描码映射为 ASCII，队列约定见 soc_defs.vh。
+   HEAD 为 CPU 读指针，TAIL 为硬件写指针。
+   扫描码队列从 KEYBOARD_BASE+0x100 开始，每项占 4 字节。 */
 static int shift_down, caps_lock, break_prefix, extended_prefix;
 static unsigned ctrl_down, enter_down, enter_ignored;
 
-/* Consume repeats from the Enter press that opened the terminal. */
+/* 忽略打开终端时按住回车产生的重复事件。 */
 void keyboard_consume_enter(void) { enter_ignored|=enter_down; }
 
 static char translate(unsigned int c, int sh)

@@ -1,4 +1,4 @@
-# MyOS 马里奥移植
+# LiteNES 软件模拟器
 
 要在新位流上使用 FPGA 的 6502、PPU 和 APU，请按[硬件 NROM 上板说明](README-NROM.md)操作。下面记录原有的静音 LiteNES 软件入口。
 
@@ -6,7 +6,7 @@
 
 ## 马里奥启动与过场性能优化
 
-新版需要配对使用本次主固件 MEM 和 DDR 模块（接口版本 0x4D415202）。先用串口加载工程的 instruction.mem 和 terminal_data.mem，再运行本目录的 load.tcl。MyOS_3D 位流已有 AXI 清屏支持，可以保留它完成本次验证。
+软件模拟器需要配套的主固件和 DDR 模块（接口版本 0x4D415202）。先用串口加载工程的 instruction.mem 和 terminal_data.mem，再运行本目录的 load.tcl。MyOS_3D 位流提供 AXI 清屏支持。
 
 启动时用现有 AXI 清屏填黑两个显示槽，旧位流走软件回退。模拟时只有需要呈现的帧才写画布和绘制背景颜色及精灵，保留每帧的 NES 指令、时序、精灵溢出与零号精灵命中。碰撞背景改为当前扫描线的位图。画布按字清除，历史帧首次写入才初始化，其后只写变化的索引。原有 DDR 槽地址和壁纸加载顺序保持兼容。
 
@@ -22,7 +22,7 @@
 
 ## 编译
 
-在 WSL 中进入本仓库 software/mario 目录运行 make -j4。构建从本机 PA 目录直接读取 mario-rom.c，路径不同时用 make ROM_SOURCE=/你的路径/mario-rom.c 指定，游戏 ROM 源文件保留在原目录。构建会生成 build/mario.bin、index.bin、mario.elf。然后在 software 目录编译主固件并成对更新工程 MEM。新固件提供 mario 命令，旧 bitstream 里没有此入口，需要重新生成位流或使用现有 BRAM 串口程序加载流程更新固件。本次没有重新综合。
+在 WSL 中进入本仓库 software/mario 目录运行 make -j4。构建从本机 PA 目录直接读取 mario-rom.c，路径不同时用 make ROM_SOURCE=/你的路径/mario-rom.c 指定，游戏 ROM 源文件保留在原目录。构建会生成 build/mario.bin、index.bin、mario.elf。然后在 software 目录编译主固件并成对更新工程 MEM。新固件提供 mario 命令，旧 bitstream 里没有此入口，需要重新生成位流或使用现有 BRAM 串口程序加载流程更新固件。
 
 ## 上板
 

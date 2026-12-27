@@ -1,3 +1,4 @@
+/* 软件模块 | cache.h | 定义缓存维护接口 */
 #ifndef SOC_CACHE_H
 #define SOC_CACHE_H
 

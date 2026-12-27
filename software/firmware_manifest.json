@@ -69,9 +69,9 @@
     "firmware_matches_current_source": false
   },
   "current_bitstream": {
-    "path": "release/maze-easy/MyOS_Maze_Easy.bit",
+    "path": "release/maze-easy/MyOS_NexysA7_100T.bit",
     "sha256": "6b591cb780c2d36df2d57fcf9454b2ec0a605d91f867426748fccb4abeb04d7a",
-    "ltx_path": "release/maze-easy/MyOS_Maze_Easy.ltx",
+    "ltx_path": "release/maze-easy/MyOS_NexysA7_100T.ltx",
     "ltx_sha256": "737383421116f4032346b6c089e92f73eb4eeaaf29f2a71d288a9cc6ab8d2e20",
     "generated_at": "2026-12-18T15:51:21+08:00",
     "build_base_commit": "14a212fe405b685b5f486ba8fae2e771cd9374a9",
@@ -80,7 +80,8 @@
     "routing_errors": 0,
     "block_ram_tiles_used": 134,
     "block_ram_tiles_available": 135,
-    "tested_on_board": false,
+    "tested_on_board": true,
+    "board_validation_note": "Team confirmed the Easy build was used for the final demonstration. No on-board hash or gameplay FPS was recorded.",
     "firmware_matches_current_source": true
   },
   "previous_maze_av": {

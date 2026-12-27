@@ -1,6 +1,6 @@
 # AXI、DDR2 与 DDR 显存
 
-当前完成 AXI 外设、MIG DDR2、800×600 DDR 三帧显示和 I/D Cache。仍从 BRAM 启动，支持随后跳入 DDR 执行代码；程序仍从 BRAM 启动；最新软件镜像的 AM 绘图已接入 DDR 后端。
+CPU 从 BRAM 启动，通过 AXI 访问 DDR2 和外设。VGA 使用独立的读通道，AM 图形驱动管理三个显示槽。
 
 参考来源：老师提供的陈璐学姐 `student-board-design-min`，采用其 MIG 存储器/引脚配置和双主机、乒乓行缓存思路；CPU、桥接与显示控制 RTL 按本项目 RV32IM 重新实现。未使用旧 RV64 CPU 或 Mapping 地址偏移器。
 
@@ -10,8 +10,8 @@
 - `nexysa7_ddr2.prj`：参考包的 MT47H64M16HR-25E、16 位、128 MiB DDR2 配置；只调整生成模块名。
 - `create_ddr_fabric.tcl`：初始子系统创建脚本。
 - `rebuild_project.tcl`：通过 Vivado API 重建工程的辅助脚本，不运行综合。普通使用直接打开 `system/system.xpr`，无需运行重建脚本。
-- `run_tests.ps1`：两项针对性 XSim 自检，仅做仿真。
-- 新 RTL 在 `system/system.srcs/sources_1/new/`：`local_to_axi`、`axi_to_local`、`soc_axi_bridge`、`ddr_video`、`reset_release` 和 BD wrapper。
+- `run_tests.ps1`：[XSim 测试入口](../../docs/simulation.md)。
+- RTL 在 `system/system.srcs/sources_1/new/`：`local_to_axi`、`axi_to_local`、`soc_axi_bridge`、`ddr_video`、`reset_release` 和 BD wrapper。
 - `software/ddr_video.h`、`software/cache.h`：提供软件接口；DDR 多帧已经由 AM 平台层使用。
 
 ## 总线与时钟
@@ -24,9 +24,9 @@ CPU 为 50 MHz，DDR 显示为 40 MHz，MIG 输入为 200 MHz；MIG UI 时钟由
 
 ## 显示格式和寄存器
 
-旧 640×480 字符/16 色图形模式保持为上电默认。新模式为 800×600、40 MHz 像素时钟，行总长 1056，帧总长 628，约 60.32 Hz，同步正极性。VGA 接口仍为 RGB444，提供 4096 种可同时使用的颜色。
+上电默认使用 640×480 字符模式。DDR 图形模式为 800×600、40 MHz 像素时钟，行总长 1056，帧总长 628，约 60.32 Hz，同步正极性。VGA 接口仍为 RGB444，提供 4096 种可同时使用的颜色。
 
-DDR 像素以小端 16 位 `0RGB` 保存，低 12 位为 RGB444。每行有效 1600 字节，固定跨度 **2048 字节**，600 行保留约 1.172 MiB 地址空间。每行发出一个 AXI64、200 拍 INCR burst，不跨 4 KiB。两块 200×64 行缓存共约 3.125 KiB，提前一行读取；总线出错或整行未及时完成时该行变黑，不输出旧行数据。
+DDR 像素以小端 16 位 `0RGB` 保存，低 12 位为 RGB444。每行有效 1600 字节，固定跨度 **2048 字节**，600 行保留约 1.172 MiB 地址空间。全宽扫描时每行发出一个 AXI64、200 拍 INCR burst，传输不跨 4 KiB。Easy 动态迷宫的视口使用缩短的读请求，相邻两行复用同一源行。两块 200×64 行缓存共约 3.125 KiB，提前一行读取；总线出错或整行未及时完成时该行变黑，不输出旧行数据。
 
 | 地址 | 用途 |
 | --- | --- |
@@ -41,21 +41,6 @@ DDR 像素以小端 16 位 `0RGB` 保存，低 12 位为 RGB444。每行有效 1
 先填好 DDR 帧，写基址，再写 enable=1。等待 pending=0 且 active=1 后新画面生效。写 enable=0 并等待 active=0 返回旧显示。模式切换时显示器可能短暂重新锁定。
 
 配置使用跨时钟请求/确认握手，pending 时不能提交下一份配置；配置快照在确认前保持稳定。每帧错误状态清零。提供三个独立帧槽，软件选择槽并提交；控制器在帧边界更新前台指针。当前没有自动绘图管理器或自动循环播放，软件负责选择空闲后台帧。
-
-## 当前验证边界
-
-详见仓库说明书的本轮记录。已做自定义 AXI 与显示行为自检及 Vivado BD 校验；未运行综合、实现或 bitstream 生成，未重新编译软件，没有 push。仿真中的内存模型不代表验证了真实 DDR PHY、引脚电气、校准和板级时序。
-
-I/D Cache 和 DDR 取指已接入并有集成自检；CSR、trap、中断、QSPI/Flash 启动属于后续步骤，当前均未实现。AM 目前继续使用旧 GPU 接口；新 DDR 显示不会自动改变 `type` 游戏的分辨率或颜色。
-
-运行针对性测试：
-
-```powershell
-./hardware/advanced/run_tests.ps1
-```
-
-本轮不应直接使用仓库旧 bitstream 判断新增功能；后续需重新综合、实现、生成 bitstream 后再进行 DDR 上板验证。
-
 
 ## DDR 三帧显示
 
@@ -96,42 +81,5 @@ Cache 控制基址 `0x00a00000`：
 | `+0x18/+0x1c` | I hit/miss |
 | `+0x20/+0x24/+0x28` | D 容量 4096 / I 容量 4096 / 行大小 32 |
 
-现有 linker、程序镜像和串口加载协议仍采用原 BRAM 区域，未自动将全部软件搬到 DDR。可由 BRAM 程序等待 DDR ready、复制正确的代码/数据到 DDR、执行 FENCE.I，再调用 DDR 入口；本轮 CPU 自检已验证该闭环。现有 `bench` 仍在 BRAM 执行，不能把新增 Cache 当成当前分数已提高的证据。
 
-## 实际板级预算和验证边界
-
-目标仍是 Nexys A7-100T、CPU 50 MHz、像素 40 MHz、板载 16 位/128 MiB DDR2，未提高 CPU 主频或假设额外内存。三帧放在 DDR，缓存数据总计只有 8 KiB、tag 约 640 B，行缓存数据约 3.125 KiB。按现有逻辑容量估算，指令/数据 BRAM、旧 150 KiB 索引显存、字符/字模、新 Cache/行缓存合计约 376 KiB；**该数值不是 Vivado 的 BRAM 利用率报告**，尚需加上 MIG/AXI FIFO、端口宽度取整及实现开销。
-
-800×600、每像素 2 字节、约 60.32 Hz，扫描读取约 57.9 MB/s。MIG UI 的 64 位 AXI 理论带宽约 650 MB/s，有名义带宽余量，但仲裁、刷新和物理实现会降低实际吞吐。未执行综合/布局布线，因此不宣称已满足所有时序、BRAM 推断和真实 DDR 校准。
-
-本轮新增自检：Cache 85 项、DDR 执行及自修改/FENCE.I 10 项、取指取消 4 项、三帧显示 1986336 项，均 PASS；原 CPU 回归 5434 项和原系统回归 32 项也通过。三帧测试核对三张不同颜色整帧、可见区提交后延迟到帧边界生效、前台查询和禁用返回。测试使用 AXI 内存模型，不代替 DDR PHY/板级验证。完整默认 DDR 顶层也已完成仿真展开。
-
-本轮仍未重新编译软件、未更新两份 mem、未综合/实现/生成 bitstream、未提交或 push。该硬件接入阶段之后，AM DDR 驱动已完成，软件镜像已于 2026-12-12 更新；当前状态见根目录说明书。
-
-
-## AM 软件接入的后续更新
-
-AM 平台源码现已使用这些三帧接口，采用两个后台镜像更新、确认后修补旧前台的增量同步方案；`type` 可按 800×600 绘制并在退出时确认关闭 DDR 显示。接口、软件测试和当前镜像状态见 [AM 说明](../../software/am/README.md)。这是软件源码更新，未改变本页硬件实板验证边界。
-
-
-### 最新固件交付
-
-2026-12-12 已重新构建 AM DDR 软件并成对更新工程 mem，主机回归及工程/IP 检查通过。未运行硬件综合、实现或生成位流，下一步由用户执行，详见根目录说明书。
-
-
-## 时钟输入与布局修复（2026-12-12）
-
-实测首次实现停在 place_design：两个 Clocking Wizard 对同一 CLK100MHZ 输入各自插入 IBUF。顶层已改为唯一 IBUF + BUFG，共用缓冲后的 100 MHz；clk_wiz_sys 与 clk_wiz_ddr 均配置 No_buffer。CPU 50 MHz、DDR 参考 200 MHz、VGA 40 MHz 保持不变。CDC XDC 已去掉 Vivado 2020.2 不支持的 if 控制语句，保留同步首级 false path、配置总线 max delay 和 Gray 计数器 max delay/bus skew。
-
-重新打开 system/system.xpr 后，在 Tcl Console 执行以下命令，重新生成两个时钟 IP 的输出文件并复位旧 OOC/综合结果，再运行综合和实现：
-
-```tcl
-source F:/DigitalDesign/riscv-computer-system/hardware/advanced/refresh_clock_ips.tcl
-```
-
-路径不同的同伴请使用自己仓库中同名脚本的绝对路径。该脚本本身不会启动综合或实现。两份软件 mem 本次没有变化，无需重新编译软件；需要重新生成匹配时钟结构的位流。
-
-
-本次修复验证结果：在独立工程副本中重新生成并综合两个 Clocking Wizard，再完成顶层综合、opt_design 和 place_design；顶层综合与布局均为 0 Error / 0 Critical Warning。读取最终布局检查点确认 CLK100MHZ 位于 E3、IOSTANDARD=LVCMOS33，板载时钟仅保留 u_board_clk_ibuf 一只输入缓冲，两个 IP 内不再存在 clkin1_ibufg。CDC 配置/Gray 总线端点存在，XDC 不再出现 if 不支持和路径切分严重警告。
-
-布局后资源为 LUT 17598/63400（27.76%）、FF 13985/126800（11.03%）、BRAM 102/135（75.56%）。布线前 setup WNS=+0.845 ns；此时仍有 hold 违例，不能视为最终时序通过，需要后续布线完成后检查 Setup/Hold/DRC。本次未运行 route_design、未生成新 bit、未 push。原文件备份位于 D:/Codex/tmp/pre-clock-placement-fix-20261212-185054。
+[系统架构](../../docs/architecture.md) · [显示与桌面](../../docs/display.md) · [验收版报告](../../release/maze-easy/README.md)

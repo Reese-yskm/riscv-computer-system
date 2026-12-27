@@ -1,3 +1,4 @@
+// 仿真模块 | tb_boot.sv | 检查媒体包写入和音频队列
 `timescale 1ns/1ps
 module tb_boot;
     reg clk=0,reset=1,start=0,rv=0,last=0,br=0,wready=0,allow_fill=0;

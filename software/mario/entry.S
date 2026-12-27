@@ -1,3 +1,4 @@
+/* 软件模块 | entry.S | 切换应用栈并调用入口 */
 .section .text.entry,"ax",@progbits
 .global mario_entry
 mario_entry:

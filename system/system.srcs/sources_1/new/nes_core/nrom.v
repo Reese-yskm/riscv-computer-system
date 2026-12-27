@@ -1,4 +1,4 @@
-// NROM-only address decoder for the FPGA NES core.
+// 硬件模块 | nrom.v | 仅译码 NROM 卡带地址
 // Adapted from fpganes mmu.v by Ludvig Strigeus (GPL-2.0).
 module MultiMapper(input clk, ce, ppu_ce, reset,
     input [19:0] ppuflags, input [31:0] flags,

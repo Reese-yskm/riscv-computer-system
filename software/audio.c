@@ -1,3 +1,4 @@
+/* 软件模块 | audio.c | 控制板级音效 */
 #include "sys.h"
 
 /* ============================================================
@@ -9,7 +10,7 @@ void audio_unknown_command(void)
     *(volatile uint32_t *)AUDIO_BEEP_ADDR=1u;
 }
 
-/* Reuse the asynchronous board tone and leave any in-flight tone alone. */
+/* 复用异步短音通道，保留正在播放的音效。 */
 void audio_maze_impact(void)
 {
     audio_game_effect(SFX_IMPACT);

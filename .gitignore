@@ -39,17 +39,28 @@ Thumbs.db
 
 /tools/boot/*.ltx
 
-# Prepared showcase assets shared with collaborators
-!/tools/boot/pack/frames.bin
-!/tools/boot/pack/pcm.bin
-!/tools/boot/pack/index.bin
+# Showcase media is generated locally from user-supplied material.
+/tools/boot/pack/
+/tools/boot/pack-*/
 !/tools/boot/MyOS_showcase.bit
 !/tools/boot/MyOS_showcase.ltx
 
 /software/mario/build/
 
-# Local cartridge used for hardware testing
-/mario.nes
+# Local cartridges, source media and credentials are never published.
+*.nes
+*.mp4
+*.mov
+*.mkv
+*.mp3
+*.wav
+*.flac
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*recovery-codes*
 
 # Easy tilt release and local rebuild output
 !/release/maze-easy/*.bit

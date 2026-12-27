@@ -1,8 +1,9 @@
+/* 仿真模块 | test_maze_host.c | 验证地图、运动和回放 */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
-/* Exercise the game's internal rules without mapping board MMIO on the host. */
+/* 在主机上验证游戏规则，无需映射板级寄存器。 */
 #include "../../maze.c"
 
 static unsigned sounds;

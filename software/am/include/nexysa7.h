@@ -1,3 +1,4 @@
+/* 软件模块 | nexysa7.h | 定义开发板接口 */
 #ifndef AM_NEXYSA7_H
 #define AM_NEXYSA7_H
 #include <am.h>

@@ -1,3 +1,4 @@
+// ä»¿çœŸæ¨¡å— | tb_mem.v | æ£€æŸ¥å­˜å‚¨è¯»å†™
 module tb_riscv_mem;
 
 parameter ADDR_IMEM_W = 14;   // 64K IMEM
@@ -19,23 +20,23 @@ wire [DATA_W-1:0] rdata_dmem;
 assign rdata_imem = imem[addr_imem];
 assign rdata_dmem = dmem[addr_dmem];
 
-// ¼ÓÔØ mem ÎÄ¼ş
+// åŠ è½½ mem æ–‡ä»¶
 initial begin
     $readmemh("instruction.mem", imem);
     $readmemh("data.mem", dmem);
 end
 
-// Ê±ÖÓ
+// æ—¶é’Ÿ
 initial begin
     clk = 1'b0;
     forever #5 clk = ~clk;
 end
 
-// ²âÊÔĞòÁĞ
+// æµ‹è¯•åºåˆ—
 initial begin
     $display("===== IMEM + DMEM Load Test =====");
 
-    // ²âÊÔ IMEM
+    // æµ‹è¯• IMEM
     addr_imem = 0;
     #10;
     $display("IMEM addr 0x%h : instr = 0x%h", addr_imem, rdata_imem);
@@ -43,7 +44,7 @@ initial begin
     #10;
     $display("IMEM addr 0x%h : instr = 0x%h", addr_imem, rdata_imem);
 
-    // ²âÊÔ DMEM
+    // æµ‹è¯• DMEM
     addr_dmem = 0;
     #10;
     $display("DMEM addr 0x%h : data = 0x%h", addr_dmem, rdata_dmem);

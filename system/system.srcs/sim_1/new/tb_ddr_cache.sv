@@ -1,3 +1,4 @@
+// 仿真模块 | tb_ddr_cache.sv | 检查缓存读写
 `timescale 1ns/1ps
 module tb_ddr_cache;
     reg clk=0,reset=1,invalidate=0,enabled=1;

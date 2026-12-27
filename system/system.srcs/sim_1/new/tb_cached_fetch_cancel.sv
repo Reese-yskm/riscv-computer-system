@@ -1,5 +1,6 @@
+// 仿真模块 | tb_cached_fetch_cancel.sv | 验证复位时丢弃旧取指响应
 `timescale 1ns/1ps
-// Resetting the CPU must drain an old DDR reply before accepting new BRAM fetches.
+// CPU 复位时先排空旧 DDR 响应，再接收新的 BRAM 取指。
 module tb_cached_fetch_cancel;
     reg clk=0,reset=1,cancel=0,ready=1,qv=0,sr=1;
     always #10 clk=~clk;

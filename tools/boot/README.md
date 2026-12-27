@@ -1,23 +1,31 @@
 # MyOS 开场资源
 
-结项版的烧录和开场演示入口见[上板步骤](../../README.md#上板)。同目录的 `MyOS_showcase.bit` 和 `.ltx` 用于复现早期展示版。
-
-## 早期展示版
-
-从 GitHub 拉取完整仓库，在 Vivado 2020.2 Hardware Manager 用 MyOS_showcase.bit 和同名 .ltx 烧录开发板。在已配置好展示版 FPGA 的 Hardware Manager 中选中设备，等待 DDR 就绪，回到普通终端，执行 `source {F:/DigitalDesign/riscv-computer-system/tools/boot/load.tcl}`。若使用解压包，请替换为解压后的 load.tcl 绝对路径，保留旁边的 pack 文件夹。此命令只加载资源，不执行烧录。当前固件首次检测到资源就绪后会自动播放静音开场和一轮动态壁纸。播完或按键进入图形桌面，进入时音乐停止。方向键选应用，Enter 打开。Terminal 每次打开一个新会话，终端 Esc 回桌面，桌面 Esc 重播壁纸。BTND 或 boot 重播完整开场。正常加载无需读卡器或 SD 卡。
-
-若需复现早期展示版通过串口升级图形启动器和 type 的过程，见[对应版本的操作记录](../../README.md#使用现有位流更新图形启动器)。
+结项版的烧录和开场演示入口见[上板步骤](../../README.md#上板)。
 
 ## 资源生成
 
-已有本机 pack 目录时可跳过。三个 bin 已随仓库提交，正常拉取后无需转换。更换素材时使用有使用权的原片生成。不要在播放中覆盖资源。脚本需要 Python、numpy、opencv-python、Pillow、imageio-ffmpeg 和 Consolas 字体。以仓库根目录为起点，向一个新目录生成，确认后将三个文件一起放到 tools/boot/pack。
+公开源码只提供转换和加载工具，不附带壁纸、音频或其编码数据。已有本机 `pack/` 目录且三个文件齐全时可跳过转换。请自行准备有权使用的约 30 秒、60 fps 本地视频；素材来源和演示署名见[素材说明](../../docs/media-sources.md)。Wallpaper Engine 订阅或署名不代表获准公开转发素材。
+
+不要在播放中覆盖资源。脚本需要 Python、numpy、opencv-python、Pillow、imageio-ffmpeg 和 Consolas 字体；也可用 `--font` 指定本机另一款适用字体。以仓库根目录为起点执行，输出目录必须尚无 `index.bin`。
 
 ```powershell
 python -m pip install numpy opencv-python Pillow imageio-ffmpeg
-python tools/boot/pack.py "你的约30秒60fps视频.mp4" tools/boot/pack-new
+python tools/boot/pack.py "D:/你的本地素材/约30秒60fps视频.mp4" tools/boot/pack
 ```
 
-编码参数针对本次原片，要求正好得到 450 个视频帧。以 15 fps 输出，声音转为 44100 Hz 单声道有符号 16 位 PCM，首尾各做 50 ms 音量过渡。图像做固定位置有序抖动，RGB444 差分允许每通道最多 12 级的输入变化，连续小变化累积到超过阈值才更新。解码器对槽 0 和 1 分别保留上一幅图，首两帧为完整帧，因此循环重播不要求保留上一个周期的最后一帧。
+生成后应同时得到 `tools/boot/pack/frames.bin`、`pcm.bin`、`index.bin`。三个文件必须来自同一轮转换，不能混用。`pack/` 已列入 `.gitignore`，保留本地使用，不提交 Git 或上传到公开 Release。
+
+如 `pack/` 已有旧文件，需要更换素材时，先向新的 `tools/boot/pack-new` 目录生成；备份旧包并停止播放后，再将新包的三个文件一起复制到 `pack/`。无需更换壁纸时，不要重新转换。
+
+在 Vivado Hardware Manager 连接已烧录设备并刷新，确认出现 `hw_axi` 后，在 **Vivado Tcl Console** 执行下列命令，将路径替换为本机仓库位置。它不应在 PowerShell 中执行。
+
+```tcl
+source {D:/riscv-computer-system/tools/boot/load.tcl}
+```
+
+等待 `MyOS ready`，再按 BTND 或在终端输入 `boot` 重播。断电或重新配置 FPGA 后需重新加载；本地媒体文件仍保留，不用每次重新转换。原 `SHA256SUMS` 中媒体包的校验值仅记录旧展示素材；自备视频生成的包应有不同哈希，不按旧媒体包哈希验收。
+
+加载器要求正好得到 450 个视频帧。以 15 fps 输出，声音转为 44100 Hz 单声道有符号 16 位 PCM，首尾各做 50 ms 音量过渡。图像做固定位置有序抖动，RGB444 差分允许每通道最多 12 级的输入变化，连续小变化累积到超过阈值才更新。解码器对槽 0 和 1 分别保留上一幅图，首两帧为完整帧，因此循环重播不要求保留上一个周期的最后一帧。
 
 | DDR 起点 | 内容 | 容量限制 |
 | --- | --- | --- |
@@ -31,7 +39,7 @@ python tools/boot/pack.py "你的约30秒60fps视频.mp4" tools/boot/pack-new
 
 - 0x00900044 写入包的 DDR 首地址（512 字节对齐）加槽号，读 bit0/1 为忙和错误，bit2/3/4 为声音队列满、运行、欠载，bit5 为 BTND。
 - 0x00900048 每次写入两个样本，低半字先播放。0x0090004C 写 1 启动，写 0 静音并清队列。0x00900050 读取已消费的样本数。
-- 脚本要求当前设备只有一个 JTAG AXI 核。若未发现，先确认 .bit 来自本次工程，刷新器件。读回不符时不要启动，检查 DDR Ready 和 JTAG 连接后重载。脚本抽样读回，不做整包逐字复读。
+- 脚本要求当前设备只有一个 JTAG AXI 核。若未发现，先确认 .bit 来自当前工程，刷新器件。读回不符时不要启动，检查 DDR Ready 和 JTAG 连接后重载。脚本抽样读回，不做整包逐字复读。
 - 无声先检查 J8 和音箱。出现 audio underrun 表示 CPU 补充样本不及时。DMA or frame timeout 表示数据包或显示提交异常，返回终端后检查加载和 DDR 状态。画面有上下留边是为了保持 16:9 构图。
 - 视频板级播放速率和实际 JTAG 加载时间需要在实验室测量。音频输出使用脉冲密度调制，保留原先的未知命令短音。
 

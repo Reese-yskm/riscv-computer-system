@@ -1,8 +1,9 @@
+/* 软件模块 | sys.h | 封装系统设备与终端接口 */
 #ifndef SYS_H
 #define SYS_H
 #include <stdint.h>
 
-/* Keep these addresses synchronized with soc_defs.vh. */
+/* 地址须与 soc_defs.vh 保持一致。 */
 #define VGA_START          0x00200000u
 #define VGA_ATTR_START     0x00202000u /* 与字符同索引的 {背景,前景} */
 #define VGA_ROW_STRIDE     128u
@@ -93,7 +94,7 @@ char get_key(void);
 void maze_run(void);
 void mario_run(unsigned interval);
 int mario_run_desktop(void);
-/* Call after committing the desktop frame to retire the NES display. */
+/* 提交桌面帧后调用，停止 NES 显示。 */
 int mario_desktop_finish(void);
 void show_about(void);
 void boot_show(void);

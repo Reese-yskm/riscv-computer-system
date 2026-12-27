@@ -1,3 +1,4 @@
+/* 软件模块 | eval.h | 处理整数表达式 */
 #ifndef MYOS_EVAL_H
 #define MYOS_EVAL_H
 #include <stdint.h>

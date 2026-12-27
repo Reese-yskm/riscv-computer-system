@@ -1,3 +1,4 @@
+/* 软件模块 | boot.c | 管理开场、壁纸和桌面交接 */
 #include "sys.h"
 #include "ddr_video.h"
 #include "am_apps.h"
@@ -29,7 +30,7 @@ static int input(void)
     return serial?serial_key_event(byte,stamp):serial_key_poll(stamp);
 }
 
-/* Consume the triggering make/break or UART CRLF before handing off. */
+/* 切换前消耗触发键的按下和释放事件或串口换行。 */
 static void discard_input(void)
 {
     uint32_t start=now();
@@ -99,7 +100,7 @@ static int replay(int opening)
         if(i==INTRO) video[CONTROL]=1;
         pump();
     }
-    /* Let the final frame and its audio finish before opening the menu. */
+    /* 最后一帧及对应音频结束后再打开菜单。 */
     uint32_t begin=now();
     while(!leave && video[PLAYED]<SAMPLES) {
         pump();
@@ -118,15 +119,15 @@ static int menu(unsigned *selected,int *console_saved)
 {
     int shown[2]={-1,-1};
     unsigned slot=(video[STATUS]&4u)?video[FRONT]^1u:0u;
-    /* The first wallpaper frame is independently encoded. Use it in both
-     * slots so changing selection never alternates between nearby frames. */
+    /* 壁纸首帧独立编码，两个显示槽均使用该帧，
+     * 避免切换选项时背景在相邻帧之间跳动。 */
     if(!play_frame(INTRO,slot)) return -1;
     launcher_draw(slot,*selected,-1);
     shown[slot]=(int)*selected;
     if(!commit(slot,1)) return -1;
-    /* Stop NES only after the replacement desktop is already scanning. */
+    /* 桌面开始扫描后再停止 NES。 */
     if(!mario_desktop_finish()) return -1;
-    /* The character layer can be restored once the desktop is scanning. */
+    /* 桌面开始扫描后即可恢复字符层。 */
     if(*console_saved) { console_app_restore();*console_saved=0; }
     slot^=1u;
 
@@ -151,7 +152,7 @@ static void launcher_about(void)
     show_about();
     putstr("\nPress any key to return to the launcher.\n");
     while(!input()) { }
-    /* Keep About on the character layer until menu() commits the desktop. */
+    /* 菜单提交桌面前保留信息页。 */
 }
 
 static int pack_ready(void)
@@ -203,7 +204,7 @@ static void show_scene(int opening)
                 continue;
             }
             launcher_notice(0);
-            /* Clear the hidden character layer before revealing a new terminal. */
+            /* 显示新终端前先清空隐藏的字符层。 */
             if(choice==LAUNCH_TERMINAL) console_clear();
             ok=stop_display() && choice>=0;
             if(!ok || choice==LAUNCH_TERMINAL) goto restore;
@@ -238,7 +239,7 @@ int desktop_take_new_terminal(void)
     return pending;
 }
 
-/* The JTAG loader publishes the pack signature after the resources are ready. */
+/* 资源写入完成后，JTAG 加载器才写入媒体包签名。 */
 void boot_button_poll(void)
 {
     static unsigned previous,latched;

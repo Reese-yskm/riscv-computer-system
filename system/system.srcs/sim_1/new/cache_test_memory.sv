@@ -1,5 +1,6 @@
+// 仿真模块 | cache_test_memory.sv | 提供带背压的 AXI 存储模型
 `timescale 1ns/1ps
-// Cache �� CPU �Լ칲�� AXI �ڴ�ģ�ͣ����� AW/W ��ѹ�ʹ���ע�롣
+// Cache 与 CPU 自检共用 AXI 内存模型；独立 AW/W 背压和错误注入。
 module cache_test_memory(input wire clk,reset,read_error_enable,write_error_enable,
     input wire [31:0] error_address,output integer reads,bursts,writes,
     input wire s_awid,

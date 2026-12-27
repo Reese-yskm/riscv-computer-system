@@ -1,3 +1,4 @@
+/* 软件模块 | about.c | 显示系统状态与平台信息 */
 #include "sys.h"
 #include "ddr_video.h"
 

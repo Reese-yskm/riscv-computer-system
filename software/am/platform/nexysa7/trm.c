@@ -1,3 +1,4 @@
+/* 软件模块 | trm.c | 提供 AM 运行环境 */
 #include <am.h>
 #include "nexysa7.h"
 #include "sys.h"

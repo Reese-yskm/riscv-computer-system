@@ -1,3 +1,4 @@
+/* 仿真模块 | smoke.c | 检查软件模拟器的运行路径 */
 #include "../api.h"
 #include <stdio.h>
 #include <stdlib.h>

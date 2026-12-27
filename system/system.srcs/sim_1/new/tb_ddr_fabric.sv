@@ -1,6 +1,7 @@
+// 仿真模块 | tb_ddr_fabric.sv | 检查多主机 DDR 访问
 `timescale 1ns/1ps
-// ʵ�� Vivado AXI Interconnect ���첽ת�����Լ죻MIG ���滻Ϊ�����ڴ档
-// CPU 50 MHz��ɨ�� 40 MHz��UI Լ 81.25 MHz��ͬʱ���ʲ���֤����·�ɡ�
+// 实际 Vivado AXI Interconnect 与异步转换器自检；MIG 端替换为总线内存。
+// CPU 50 MHz、扫描 40 MHz、UI 约 81.25 MHz，同时访问并验证返回路由。
 module tb_ddr_fabric;
     reg clk=0,pclk=0,uclk=0,reset=1;
     always #10 clk=~clk;always #12.5 pclk=~pclk;always #6.154 uclk=~uclk;

@@ -1,6 +1,7 @@
-// MyOS integration of the GPL-2.0 fpganes NROM-compatible core.
-// The NES runs from clock enables in the VGA domain; only cartridge uploads
-// and the latched controller state cross from the system domain.
+// 硬件模块 | nes_hardware.v | 连接 NES 核心、卡带和显示输出
+// 接入遵循 GPL-2.0 的 fpganes NROM 核心。
+// NES 使用 VGA 时钟域内的时钟使能。
+// 卡带上传与锁存的手柄状态从系统域跨入像素域。
 module nes_hardware(
     input wire sys_clk, sys_reset, pixel_clk, pixel_reset,
     input wire control_write, cartridge_write, pad_write,
@@ -21,8 +22,8 @@ module nes_hardware(
     wire upload=cartridge_write && !request_run && status==0;
     wire [15:0] upload_addr=write_data[23:8];
     (* ram_style="block" *) reg [7:0] prg[0:32767];
-    // A dual-clock BRAM keeps the system-domain loader port separate
-    // from synchronous PPU reads. Upload is disabled while NES runs.
+    // 双时钟 BRAM 分离系统域写端口与 PPU 同步读端口。
+    // 游戏运行期间禁止上传。
     (* ram_style="block" *) reg [7:0] chr[0:8191];
     always @(posedge sys_clk) begin
         if(sys_reset) begin
@@ -53,7 +54,7 @@ module nes_hardware(
         end
     end
 
-    // NTSC PPU dot clock (5.369318 MHz), expressed as a fractional enable.
+    // 用分数累加器生成 NTSC PPU 的 5.369318 MHz 像素使能。
     reg [25:0] phase;
     wire dot=running && phase>=26'd34630682;
     always @(posedge pixel_clk)
@@ -107,8 +108,8 @@ module nes_hardware(
         .memory_write(write_mem),.memory_dout(memory_dout),
         .cycle(dot_x),.scanline(dot_y),.dbgadr(),.dbgctr());
 
-    // Pack six pixels per word. The final 4096 words use LUTRAM so
-    // the combined MyOS/NES design fits the Artix-7 block RAM budget.
+    // 每字存六个像素，末尾 4096 个字使用 LUTRAM，
+    // 使整机块 RAM 占用满足器件容量限制。
     (* ram_style="block" *) reg [35:0] frame_bram[0:16383];
     (* ram_style="distributed" *) reg [35:0] frame_lutram[0:4095];
     reg front, pending, capture;
@@ -126,8 +127,8 @@ module nes_hardware(
     wire inside_image=h>=360 && h<872 && v>=87 && v<567;
     wire [10:0] dx=h-11'd360;
     wire [9:0] dy=v-10'd87;
-    // Walk the packed words in raster order. 256 pixels stride by
-    // 42 words and four lanes, and each source row/column is shown twice.
+    // 按扫描顺序取像素，每行 256 像素对应
+    // 42 个整字和 4 个像素，行列均重复两次。
     reg [13:0] row_word,scan_word;
     reg [2:0] row_lane,scan_lane;
     wire first_column=h==360;
@@ -139,7 +140,7 @@ module nes_hardware(
     wire [35:0] word_q=tail_q?lutram_q:bram_q;
     reg [2:0] pixel_q;
     reg image_q;
-    // BGR555 palette: red is in bits [4:0]. Entry 0 occupies the lowest 15 bits.
+    // BGR555 调色板的红色位于低 5 位，首项占最低 15 位。
     localparam [959:0] NES_COLORS = {
         15'h0000, 15'h0000, 15'h7f7f, 15'h7fe0, 15'h6ff7, 15'h5ff7, 15'h3ffb, 15'h3f7f,
         15'h579f, 15'h5b5e, 15'h629f, 15'h7eff, 15'h7efb, 15'h7ef7, 15'h7f94, 15'h7fff,

@@ -1,8 +1,9 @@
+/* 软件模块 | startup.S | 初始化固件运行环境 */
     .section .text.entry, "ax", @progbits
     .globl entry
     .type entry, @function
 entry:
-    /* Must match SOC_STACK_TOP = 0x00120000 in soc_defs.vh. */
+    /* 须与 soc_defs.vh 中的 SOC_STACK_TOP = 0x00120000 一致。 */
     li      sp, 0x00120000
     lla     t0, _bss_start
     lla     t1, _bss_end

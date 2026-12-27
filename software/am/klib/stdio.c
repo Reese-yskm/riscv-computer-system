@@ -1,3 +1,4 @@
+/* 软件模块 | stdio.c | 提供格式化输出 */
 #include <klib.h>
 #include <stdarg.h>
 

@@ -1,3 +1,4 @@
+/* 软件模块 | am-graphics.h | 定义图形扩展接口 */
 #ifndef AM_GRAPHICS_EXTENSIONS_H
 #define AM_GRAPHICS_EXTENSIONS_H
 #include <am.h>
